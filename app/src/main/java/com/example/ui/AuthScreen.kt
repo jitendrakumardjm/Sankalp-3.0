@@ -1,6 +1,7 @@
 package com.example.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -147,18 +148,18 @@ fun AuthScreen(
                     horizontalArrangement = Arrangement.Center,
                 ) {
                     Surface(
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.primaryContainer,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.size(48.dp),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = s.cdAppLogo,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(28.dp),
-                            )
-                        }
+                        Image(
+                            painter = painterResource(R.drawable.ic_sankalp_logo_1798487442967),
+                            contentDescription = s.cdAppLogo,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(16.dp)),
+                        )
                     }
                     Spacer(Modifier.width(12.dp))
                     Text(
@@ -392,6 +393,13 @@ fun AuthScreen(
                         textAlign = TextAlign.Center,
                     )
                 }
+
+                Spacer(Modifier.height(16.dp))
+
+                DjmCreditBadge(
+                    onDarkBrandBackground = false,
+                    modifier = Modifier.testTag("auth_credit_text"),
+                )
             }
         }
     }

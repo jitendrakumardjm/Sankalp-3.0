@@ -68,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.DateKeys
@@ -82,6 +83,8 @@ import com.example.i18n.localizedLabel
 import com.example.ui.theme.MissedRed
 import com.example.ui.theme.PendingAmber
 import com.example.ui.theme.SuccessGreen
+import com.example.ui.theme.glassSpecularHighlight
+import com.example.ui.theme.glassStyle
 import com.example.viewmodel.DataUiState
 
 @Composable
@@ -93,6 +96,9 @@ fun PartnerScreen(
     selectedDay: DayFilter,
     isBusy: Boolean,
     isOfflineGuest: Boolean = false,
+    canSignInWithGoogle: Boolean = true,
+    credentialManager: CredentialManager? = null,
+    onGoogleSignInSuccess: () -> Unit = {},
     onSelectDay: (DayFilter) -> Unit,
     onLinkPartner: (String) -> Unit,
     onRotateInviteCode: () -> Unit,
@@ -104,6 +110,7 @@ fun PartnerScreen(
     modifier: Modifier = Modifier,
 ) {
     val s = appStrings()
+    val glass = glassStyle()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val profile = (profileState as? DataUiState.Success)?.data
@@ -165,6 +172,7 @@ fun PartnerScreen(
         val targetName = linkToUnlink?.partnerNameFor(userId) ?: s.defaultPartnerName
         AlertDialog(
             onDismissRequest = { linkToUnlink = null },
+            containerColor = glass.dialogFill(MaterialTheme.colorScheme.surfaceContainerHigh),
             title = { Text("${s.unlinkDialogTitle} ($targetName)") },
             text = { Text(s.unlinkDialogMessage) },
             confirmButton = {
@@ -234,7 +242,7 @@ fun PartnerScreen(
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -253,10 +261,23 @@ fun PartnerScreen(
                                 )
                             }
                             Text(
-                                text = s.guestPartnerNoticeSubtitle,
+                                text = s.guestPartnerUnlockedNote,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            if (canSignInWithGoogle) {
+                                InlineGoogleSignInButton(
+                                    testTag = "partner_google_sign_in_button",
+                                    credentialManager = credentialManager,
+                                    onAuthSuccess = onGoogleSignInSuccess,
+                                )
+                            } else {
+                                Text(
+                                    text = s.guestConfigUnavailableNote,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
@@ -267,8 +288,11 @@ fun PartnerScreen(
                 val myCode = profile?.inviteCode.orEmpty()
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                    modifier = Modifier.fillMaxWidth(),
+                    color = glass.tintedCardFill(MaterialTheme.colorScheme.primaryContainer),
+                    border = glass.border(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glassSpecularHighlight(cornerRadius = 22.dp),
                 ) {
                     Column(
                         modifier = Modifier
@@ -419,9 +443,11 @@ fun PartnerScreen(
                     val myPct = if (myDayTasks.isEmpty()) 0 else (myDone * 100) / myDayTasks.size
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth(),
+                        color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
+                        border = glass.border() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .glassSpecularHighlight(cornerRadius = 18.dp),
                     ) {
                         Row(
                             modifier = Modifier
@@ -430,11 +456,11 @@ fun PartnerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            CircularProgressRing(
-                                percent = myPct,
-                                accentColor = SuccessGreen,
-                                size = 48.dp,
-                                strokeWidth = 5.dp,
+                            UserAvatar(
+                                name = profile?.displayName ?: s.appName,
+                                photoBase64 = profile?.photoBase64,
+                                photoUrl = profile?.photoUrl,
+                                size = 40.dp,
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -448,6 +474,12 @@ fun PartnerScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            CircularProgressRing(
+                                percent = myPct,
+                                accentColor = SuccessGreen,
+                                size = 48.dp,
+                                strokeWidth = 5.dp,
+                            )
                         }
                     }
                 }
@@ -538,11 +570,10 @@ fun PartnerScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        CircularProgressRing(
-                                            percent = pPct,
-                                            accentColor = MaterialTheme.colorScheme.secondary,
-                                            size = 44.dp,
-                                            strokeWidth = 5.dp,
+                                        UserAvatar(
+                                            name = pName,
+                                            photoBase64 = link.partnerPhotoBase64For(userId),
+                                            size = 42.dp,
                                         )
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
@@ -572,9 +603,11 @@ fun PartnerScreen(
                     item(key = "linked_partner_header") {
                         Surface(
                             shape = RoundedCornerShape(22.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                            modifier = Modifier.fillMaxWidth(),
+                            color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
+                            border = glass.border() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .glassSpecularHighlight(cornerRadius = 22.dp),
                         ) {
                             Row(
                                 modifier = Modifier
@@ -583,17 +616,18 @@ fun PartnerScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                CircularProgressRing(
-                                    percent = partnerPercent,
-                                    accentColor = MaterialTheme.colorScheme.secondary,
-                                    size = 62.dp,
-                                    strokeWidth = 7.dp,
+                                UserAvatar(
+                                    name = activePartnerName,
+                                    photoBase64 = activeLink.partnerPhotoBase64For(userId),
+                                    size = 50.dp,
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = s.linkedBadge(activePartnerName),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         text = s.statsLine(partnerDone, partnerPending, partnerMissed),
@@ -601,7 +635,7 @@ fun PartnerScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Text(
-                                        text = s.partnerDayProgress(dayLabel, partnerDone, partnerDayTasks.size),
+                                        text = "${s.partnerDayProgress(dayLabel, partnerDone, partnerDayTasks.size)} ($partnerPercent%)",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.Medium,
@@ -635,8 +669,11 @@ fun PartnerScreen(
                     item(key = "send_task_composer") {
                         Surface(
                             shape = RoundedCornerShape(22.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth(),
+                            color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLow),
+                            border = glass.border(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .glassSpecularHighlight(cornerRadius = 22.dp),
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),

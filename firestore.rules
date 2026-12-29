@@ -52,12 +52,20 @@ service cloud.firestore {
       return arr is list && arr.size() <= 12 && (arr.size() == 0 || (arr[0] is string && arr[0].matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')));
     }
 
+    function isValidPhotoBase64(val) {
+      return val is string && val.size() <= 100000;
+    }
+
     // --- Validation Blueprints ---
     function isValidUserProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
              (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 200)) &&
              (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             (!('photoBase64' in data) || data.photoBase64 == null || isValidPhotoBase64(data.photoBase64)) &&
+             (!('age' in data) || data.age == null || (data.age is int && data.age >= 5 && data.age <= 120)) &&
+             (!('gender' in data) || data.gender == null || data.gender in ['MALE', 'FEMALE', 'OTHER']) &&
+             (!('profileCompleted' in data) || data.profileCompleted is bool) &&
              isValidInviteCode(data.inviteCode) &&
              (!('partnerUid' in data) || data.partnerUid == null || (data.partnerUid is string && data.partnerUid.size() <= 128)) &&
              (!('partnerName' in data) || data.partnerName == null || (data.partnerName is string && data.partnerName.size() <= 80)) &&
@@ -65,6 +73,9 @@ service cloud.firestore {
              data.reminderHour is int && data.reminderHour >= 0 && data.reminderHour <= 23 &&
              data.reminderMinute is int && data.reminderMinute >= 0 && data.reminderMinute <= 59 &&
              (!('reminderTimes' in data) || isValidReminderTimes(data.reminderTimes)) &&
+             (!('themePreset' in data) || data.themePreset == null || data.themePreset in ['FOREST_GREEN', 'SUNSET_ORANGE', 'OCEAN_BLUE', 'ROYAL_PURPLE', 'ROSE_PINK', 'CLASSIC_DARK']) &&
+             (!('darkModePref' in data) || data.darkModePref == null || data.darkModePref in ['SYSTEM', 'LIGHT', 'DARK']) &&
+             (!('frostedGlassEnabled' in data) || data.frostedGlassEnabled is bool) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -87,6 +98,8 @@ service cloud.firestore {
              data.memberUids[1] == data.userBUid &&
              data.userAName is string && data.userAName.size() >= 1 && data.userAName.size() <= 80 &&
              data.userBName is string && data.userBName.size() >= 1 && data.userBName.size() <= 80 &&
+             (!('userAPhotoBase64' in data) || data.userAPhotoBase64 == null || isValidPhotoBase64(data.userAPhotoBase64)) &&
+             (!('userBPhotoBase64' in data) || data.userBPhotoBase64 == null || isValidPhotoBase64(data.userBPhotoBase64)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -123,6 +136,9 @@ service cloud.firestore {
              isValidDateKey(data.dateKey) &&
              data.status in ['PENDING', 'COMPLETED', 'MISSED', 'PENDING_APPROVAL', 'REJECTED'] &&
              data.targetMinutes is int && data.targetMinutes >= 0 && data.targetMinutes <= 600 &&
+             (!('missedReason' in data) || data.missedReason == null || (data.missedReason is string && data.missedReason.size() <= 160)) &&
+             (!('reminderType' in data) || data.reminderType == null || data.reminderType in ['NOTIFICATION', 'ALARM']) &&
+             (!('reminderTime' in data) || data.reminderTime == null || (data.reminderTime is string && data.reminderTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -147,7 +163,7 @@ service cloud.firestore {
                        isOwner(userId) &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'displayName', 'inviteCode', 'reminderEnabled', 'reminderHour', 'reminderMinute', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'inviteCode', 'partnerUid', 'partnerName', 'reminderEnabled', 'reminderHour', 'reminderMinute', 'reminderTimes', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'photoBase64', 'age', 'gender', 'profileCompleted', 'inviteCode', 'partnerUid', 'partnerName', 'reminderEnabled', 'reminderHour', 'reminderMinute', 'reminderTimes', 'themePreset', 'darkModePref', 'frostedGlassEnabled', 'createdAt', 'updatedAt']) &&
                        isValidUserProfile(incoming());
 
       allow update: if isValidId(userId) &&
@@ -155,7 +171,7 @@ service cloud.firestore {
                        isValidUserProfile(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'inviteCode', 'partnerUid', 'partnerName', 'reminderEnabled', 'reminderHour', 'reminderMinute', 'reminderTimes', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'photoBase64', 'age', 'gender', 'profileCompleted', 'inviteCode', 'partnerUid', 'partnerName', 'reminderEnabled', 'reminderHour', 'reminderMinute', 'reminderTimes', 'themePreset', 'darkModePref', 'frostedGlassEnabled', 'updatedAt']);
 
       allow delete: if isValidId(userId) && isOwner(userId);
     }
@@ -196,7 +212,7 @@ service cloud.firestore {
                        pairId == pairDocId(incoming().userAUid, incoming().userBUid) &&
                        request.auth.uid in incoming().memberUids &&
                        incoming().keys().hasAll(['memberUids', 'userAUid', 'userAName', 'userBUid', 'userBName', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['memberUids', 'userAUid', 'userAName', 'userBUid', 'userBName', 'createdAt', 'updatedAt']);
+                       incoming().keys().hasOnly(['memberUids', 'userAUid', 'userAName', 'userAPhotoBase64', 'userBUid', 'userBName', 'userBPhotoBase64', 'createdAt', 'updatedAt']);
 
       allow update: if isSignedIn() &&
                        isValidId(pairId) &&
@@ -206,7 +222,7 @@ service cloud.firestore {
                        incoming().userBUid == existing().userBUid &&
                        incoming().memberUids == existing().memberUids &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['userAName', 'userBName', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['userAName', 'userAPhotoBase64', 'userBName', 'userBPhotoBase64', 'updatedAt']);
 
       allow delete: if isSignedIn() && isValidId(pairId) && request.auth.uid in existing().memberUids;
     }
@@ -222,7 +238,7 @@ service cloud.firestore {
                        incoming().createdByUid == request.auth.uid &&
                        request.auth.uid in incoming().viewerUids &&
                        incoming().keys().hasAll(['ownerUid', 'createdByUid', 'createdByName', 'viewerUids', 'title', 'category', 'dateKey', 'status', 'targetMinutes', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['ownerUid', 'createdByUid', 'createdByName', 'viewerUids', 'title', 'notes', 'category', 'dateKey', 'status', 'targetMinutes', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'createdByUid', 'createdByName', 'viewerUids', 'title', 'notes', 'category', 'dateKey', 'status', 'targetMinutes', 'missedReason', 'reminderType', 'reminderTime', 'createdAt', 'updatedAt']) &&
                        (
                          (incoming().ownerUid == request.auth.uid &&
                           incoming().status in ['PENDING', 'COMPLETED', 'MISSED'] &&
@@ -242,7 +258,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        (
                          (request.auth.uid == existing().ownerUid &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'notes', 'category', 'dateKey', 'status', 'targetMinutes', 'viewerUids', 'updatedAt']) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'notes', 'category', 'dateKey', 'status', 'targetMinutes', 'missedReason', 'reminderType', 'reminderTime', 'viewerUids', 'updatedAt']) &&
                           (
                             !incoming().diff(existing()).affectedKeys().hasAny(['viewerUids']) ||
                             (existing().createdByUid == existing().ownerUid && allViewersAllowed(existing().ownerUid, incoming().viewerUids)) ||

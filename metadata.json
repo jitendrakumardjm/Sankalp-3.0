@@ -1,6 +1,6 @@
 {
-  "name": "संकल्प",
-  "description": "स्मार्ट दैनिक टास्क ट्रैकर, वर्कआउट और स्टडी प्रोग्रेस, AI सुझाव और पार्टनर सिंक के साथ।",
+  "name": "Sankalp",
+  "description": "Smart daily task tracker with workout and study progress, AI suggestions, and partner sync.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

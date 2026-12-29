@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -46,15 +47,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
 import com.example.data.AiInsight
 import com.example.data.CategoryProgressStats
 import com.example.data.DailyProgressPoint
+import com.example.data.DateKeys
+import com.example.data.MissedReasonStat
+import com.example.data.TaskItem
 import com.example.i18n.appStrings
 import com.example.i18n.localizedLabel
 import com.example.ui.theme.MissedRed
+import com.example.ui.theme.MissedRedContainer
 import com.example.ui.theme.PendingAmber
 import com.example.ui.theme.SuccessGreen
+import com.example.ui.theme.glassSpecularHighlight
+import com.example.ui.theme.glassStyle
 import com.example.viewmodel.AiUiState
 import com.example.viewmodel.DashboardMetrics
 import com.example.viewmodel.DataUiState
@@ -65,10 +74,14 @@ fun ProgressScreen(
     aiInsightState: DataUiState<AiInsight?>,
     aiActionState: AiUiState,
     isOfflineGuest: Boolean = false,
+    canSignInWithGoogle: Boolean = true,
+    credentialManager: CredentialManager? = null,
+    onGoogleSignInSuccess: () -> Unit = {},
     onGenerateAi: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val s = appStrings()
+    val glass = glassStyle()
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -89,10 +102,12 @@ fun ProgressScreen(
             item(key = "overall_hero") {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    tonalElevation = 2.dp,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                    modifier = Modifier.fillMaxWidth(),
+                    color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
+                    tonalElevation = if (glass.enabled) 0.dp else 2.dp,
+                    border = glass.border() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glassSpecularHighlight(cornerRadius = 24.dp),
                 ) {
                     Row(
                         modifier = Modifier
@@ -153,9 +168,11 @@ fun ProgressScreen(
             item(key = "history_chart") {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                    modifier = Modifier.fillMaxWidth(),
+                    color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
+                    border = glass.border() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glassSpecularHighlight(cornerRadius = 24.dp),
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
@@ -201,9 +218,11 @@ fun ProgressScreen(
             item(key = "category_breakdown") {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                    modifier = Modifier.fillMaxWidth(),
+                    color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
+                    border = glass.border() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glassSpecularHighlight(cornerRadius = 24.dp),
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
@@ -221,11 +240,21 @@ fun ProgressScreen(
                 }
             }
 
+            item(key = "top_missed_reasons") {
+                MissedReasonsCard(
+                    topReasons = metrics.topMissedReasons,
+                    recentMissedTasks = metrics.recentMissedTasks,
+                )
+            }
+
             item(key = "ai_coach_card") {
                 AiCoachCard(
                     insightState = aiInsightState,
                     actionState = aiActionState,
                     isOfflineGuest = isOfflineGuest,
+                    canSignInWithGoogle = canSignInWithGoogle,
+                    credentialManager = credentialManager,
+                    onGoogleSignInSuccess = onGoogleSignInSuccess,
                     onGenerate = onGenerateAi,
                 )
             }
@@ -369,10 +398,178 @@ private fun CategoryStatRow(stat: CategoryProgressStats) {
 }
 
 @Composable
+private fun MissedReasonsCard(
+    topReasons: List<MissedReasonStat>,
+    recentMissedTasks: List<TaskItem>,
+) {
+    val s = appStrings()
+    val glass = glassStyle()
+    val maxCount = topReasons.maxOfOrNull { it.count }?.coerceAtLeast(1) ?: 1
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
+        border = glass.border() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .glassSpecularHighlight(
+                cornerRadius = 24.dp,
+                accentColor = MissedRed,
+            )
+            .testTag("top_missed_reasons_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MissedRedContainer,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = MissedRed,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = s.topMissedReasonsTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = s.topMissedReasonsSubtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            if (topReasons.isEmpty()) {
+                Text(
+                    text = s.topMissedReasonsEmpty,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    topReasons.forEach { stat ->
+                        val frac = (stat.count.toFloat() / maxCount.toFloat()).coerceIn(0.08f, 1f)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stat.reason,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = s.missedCountTimes(stat.count),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MissedRed,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { frac },
+                                color = MissedRed.copy(alpha = 0.85f),
+                                trackColor = MissedRed.copy(alpha = 0.14f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                            )
+                        }
+                    }
+                }
+
+                if (recentMissedTasks.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    Text(
+                        text = s.recentMissedHistoryTitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        recentMissedTasks.forEach { task ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MissedRedContainer.copy(alpha = 0.4f),
+                                border = BorderStroke(1.dp, MissedRed.copy(alpha = 0.18f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = task.title,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${task.parsedCategory.localizedLabel(s)} • ${DateKeys.shortLabel(task.dateKey, s.language.code)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MissedRed.copy(alpha = 0.12f),
+                                    ) {
+                                        Text(
+                                            text = task.missedReason.orEmpty(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MissedRed,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .widthIn(max = 140.dp)
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AiCoachCard(
     insightState: DataUiState<AiInsight?>,
     actionState: AiUiState,
     isOfflineGuest: Boolean,
+    canSignInWithGoogle: Boolean,
+    credentialManager: CredentialManager?,
+    onGoogleSignInSuccess: () -> Unit,
     onGenerate: () -> Unit,
 ) {
     val s = appStrings()
@@ -500,18 +697,33 @@ private fun AiCoachCard(
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(
-                            text = s.guestAiNoticeTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = s.guestAiNoticeSubtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = s.guestAiNoticeTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = s.guestAiUnlockedNote,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (canSignInWithGoogle) {
+                            InlineGoogleSignInButton(
+                                testTag = "progress_google_sign_in_button",
+                                credentialManager = credentialManager,
+                                onAuthSuccess = onGoogleSignInSuccess,
+                            )
+                        } else {
+                            Text(
+                                text = s.guestConfigUnavailableNote,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             } else {

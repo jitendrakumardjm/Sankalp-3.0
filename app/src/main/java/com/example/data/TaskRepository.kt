@@ -57,7 +57,7 @@ class TaskRepository(
     override val isOfflineGuest: Boolean = false
 
     private val auth: FirebaseAuth
-        get() = authProvider() ?: throw IllegalStateException("लॉग इन आवश्यक है।")
+        get() = authProvider() ?: throw IllegalStateException("Sign-in required.")
 
     private fun currentUidOrNull(): String? = try {
         authProvider()?.currentUser?.uid
@@ -67,7 +67,7 @@ class TaskRepository(
 
     private fun requireUserId(): String =
         currentUidOrNull()
-            ?: throw IllegalStateException("लॉग इन आवश्यक है।")
+            ?: throw IllegalStateException("Sign-in required.")
 
     private fun generateRandomCode(): String {
         val chars = CharArray(6) {
@@ -93,7 +93,7 @@ class TaskRepository(
     }
 
     override suspend fun ensureUserProfile(): Result<UserProfile> {
-        val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("लॉग इन आवश्यक है।"))
+        val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("Sign-in required."))
         val path = "users/$uid"
         return try {
             val userRef = db.collection("users").document(uid)
@@ -108,7 +108,7 @@ class TaskRepository(
             val firebaseUser = auth.currentUser
             val displayName = firebaseUser?.displayName?.trim().orEmpty()
                 .ifBlank { firebaseUser?.email?.substringBefore("@").orEmpty() }
-                .ifBlank { "संकल्प यूज़र" }
+                .ifBlank { "Sankalp User" }
                 .take(80)
             val email = firebaseUser?.email?.trim()?.take(200)
             val photoUrl = firebaseUser?.photoUrl?.toString()?.take(500)
@@ -139,6 +139,7 @@ class TaskRepository(
                 "displayName" to displayName,
                 "email" to email,
                 "photoUrl" to photoUrl,
+                "profileCompleted" to false,
                 "inviteCode" to chosenCode,
                 "reminderEnabled" to true,
                 "reminderHour" to 12,
@@ -157,6 +158,7 @@ class TaskRepository(
                 displayName = displayName,
                 email = email,
                 photoUrl = photoUrl,
+                profileCompleted = false,
                 inviteCode = chosenCode,
                 reminderEnabled = true,
                 reminderHour = 12,
@@ -236,14 +238,17 @@ class TaskRepository(
         targetMinutes: Int,
         myName: String,
         partnerUids: List<String>,
+        reminderType: ReminderType,
+        reminderTime: String?,
     ): Result<Unit> {
         val cleanTitle = title.trim().take(140)
         if (cleanTitle.isEmpty()) {
-            return Result.failure(IllegalArgumentException("टास्क का नाम लिखें।"))
+            return Result.failure(IllegalArgumentException("Enter a task name."))
         }
         val cleanNotes = notes.trim().take(400)
-        val cleanName = myName.trim().ifBlank { "यूज़र" }.take(80)
+        val cleanName = myName.trim().ifBlank { "User" }.take(80)
         val safeMinutes = targetMinutes.coerceIn(0, 600)
+        val cleanReminderTime = reminderTime?.let { ReminderTimeHelper.normalize(it) }
         var docPath = "tasks"
         return try {
             val uid = requireUserId()
@@ -263,6 +268,8 @@ class TaskRepository(
                 "dateKey" to dateKey,
                 "status" to TaskStatus.PENDING.raw,
                 "targetMinutes" to safeMinutes,
+                "reminderType" to reminderType.raw,
+                "reminderTime" to cleanReminderTime,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             ).filterValues { it != null }
@@ -272,6 +279,47 @@ class TaskRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateTask(
+        taskId: String,
+        title: String,
+        notes: String,
+        category: TaskCategory,
+        dateKey: String,
+        targetMinutes: Int,
+        reminderType: ReminderType,
+        reminderTime: String?,
+    ): Result<Unit> {
+        if (taskId.isBlank()) return Result.failure(IllegalArgumentException("Invalid task ID."))
+        val cleanTitle = title.trim().take(140)
+        if (cleanTitle.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Enter a task name."))
+        }
+        val cleanNotes = notes.trim().take(400)
+        val safeMinutes = targetMinutes.coerceIn(0, 600)
+        val cleanReminderTime = reminderTime?.let { ReminderTimeHelper.normalize(it) }
+        val path = "tasks/$taskId"
+        return try {
+            requireUserId()
+            val updates = mapOf<String, Any>(
+                "title" to cleanTitle,
+                "notes" to (cleanNotes.ifBlank { null } ?: FieldValue.delete()),
+                "category" to category.raw,
+                "dateKey" to dateKey,
+                "targetMinutes" to safeMinutes,
+                "reminderType" to reminderType.raw,
+                "reminderTime" to (cleanReminderTime ?: FieldValue.delete()),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            db.collection("tasks").document(taskId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -287,19 +335,19 @@ class TaskRepository(
     ): Result<Unit> {
         val cleanTitle = title.trim().take(140)
         if (cleanTitle.isEmpty()) {
-            return Result.failure(IllegalArgumentException("पार्टनर के लिए टास्क लिखें।"))
+            return Result.failure(IllegalArgumentException("Write a task for your partner."))
         }
         if (partnerUid.isBlank()) {
-            return Result.failure(IllegalArgumentException("पहले पार्टनर को लिंक करें।"))
+            return Result.failure(IllegalArgumentException("Link a partner first."))
         }
         val cleanNotes = notes.trim().take(400)
-        val cleanName = myName.trim().ifBlank { "पार्टनर" }.take(80)
+        val cleanName = myName.trim().ifBlank { "Partner" }.take(80)
         val safeMinutes = targetMinutes.coerceIn(0, 600)
         var docPath = "tasks"
         return try {
             val uid = requireUserId()
             if (partnerUid == uid) {
-                return Result.failure(IllegalArgumentException("अपने ही कोड पर टास्क नहीं भेजा जा सकता।"))
+                return Result.failure(IllegalArgumentException("You can't send a task to your own code."))
             }
             val docRef = db.collection("tasks").document()
             docPath = docRef.path
@@ -327,15 +375,25 @@ class TaskRepository(
         }
     }
 
-    override suspend fun updateTaskStatus(taskId: String, status: TaskStatus): Result<Unit> {
-        if (taskId.isBlank()) return Result.failure(IllegalArgumentException("अमान्य टास्क ID।"))
+    override suspend fun updateTaskStatus(
+        taskId: String,
+        status: TaskStatus,
+        missedReason: String?,
+    ): Result<Unit> {
+        if (taskId.isBlank()) return Result.failure(IllegalArgumentException("Invalid task ID."))
         val path = "tasks/$taskId"
+        val cleanReason = if (status == TaskStatus.MISSED) {
+            missedReason?.trim()?.take(160)?.ifBlank { null }
+        } else {
+            null
+        }
         return try {
             requireUserId()
             db.collection("tasks").document(taskId)
                 .update(
                     mapOf(
                         "status" to status.raw,
+                        "missedReason" to (cleanReason ?: FieldValue.delete()),
                         "updatedAt" to FieldValue.serverTimestamp(),
                     )
                 )
@@ -350,7 +408,7 @@ class TaskRepository(
     }
 
     override suspend fun deleteTask(taskId: String): Result<Unit> {
-        if (taskId.isBlank()) return Result.failure(IllegalArgumentException("अमान्य टास्क ID।"))
+        if (taskId.isBlank()) return Result.failure(IllegalArgumentException("Invalid task ID."))
         val path = "tasks/$taskId"
         return try {
             requireUserId()
@@ -371,7 +429,7 @@ class TaskRepository(
     ): Result<String> {
         val code = rawCode.trim().uppercase()
         if (!code.matches(Regex("^[A-Z0-9]{6}$"))) {
-            return Result.failure(IllegalArgumentException("सही 6-अक्षर का इनवाइट कोड दर्ज करें।"))
+            return Result.failure(IllegalArgumentException("Enter a valid 6-character invite code."))
         }
         val uid = try {
             requireUserId()
@@ -382,23 +440,23 @@ class TaskRepository(
         return try {
             val codeSnap = db.collection("inviteCodes").document(code).get().await()
             if (!codeSnap.exists()) {
-                return Result.failure(IllegalArgumentException("यह इनवाइट कोड नहीं मिला। कोड दोबारा जाँचें।"))
+                return Result.failure(IllegalArgumentException("Invite code not found. Please check and try again."))
             }
             val codeDoc = codeSnap.toObject(InviteCodeDoc::class.java)
-                ?: return Result.failure(IllegalStateException("इनवाइट कोड डेटा पढ़ने में समस्या आई।"))
+                ?: return Result.failure(IllegalStateException("Couldn't read invite code details."))
             val partnerUid = codeDoc.ownerUid
-            val partnerName = codeDoc.ownerName.ifBlank { "पार्टनर" }.take(80)
+            val partnerName = codeDoc.ownerName.ifBlank { "Partner" }.take(80)
 
             if (partnerUid == uid) {
-                return Result.failure(IllegalArgumentException("आप अपना खुद का इनवाइट कोड लिंक नहीं कर सकते।"))
+                return Result.failure(IllegalArgumentException("You can't link your own invite code."))
             }
 
             val allPartners = (existingPartnerUids.filter { it.isNotBlank() && it != uid } + partnerUid).distinct()
             if (allPartners.size > MAX_LINKED_PARTNERS) {
-                return Result.failure(IllegalArgumentException("आप अधिकतम $MAX_LINKED_PARTNERS पार्टनर जोड़ सकते हैं।"))
+                return Result.failure(IllegalArgumentException("You can link up to $MAX_LINKED_PARTNERS partners."))
             }
 
-            val cleanMyName = myName.trim().ifBlank { "संकल्प यूज़र" }.take(80)
+            val cleanMyName = myName.trim().ifBlank { "Sankalp User" }.take(80)
             val pairId = DateKeys.pairDocId(uid, partnerUid)
             val userAUid = if (uid < partnerUid) uid else partnerUid
             val userAName = if (uid < partnerUid) cleanMyName else partnerName
@@ -448,8 +506,8 @@ class TaskRepository(
      * with different partners without breaking existing partnerLinks (which are keyed by UID).
      */
     override suspend fun regenerateInviteCode(oldCode: String, displayName: String): Result<String> {
-        val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("लॉग इन आवश्यक है।"))
-        val cleanName = displayName.trim().ifBlank { "संकल्प यूज़र" }.take(80)
+        val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("Sign-in required."))
+        val cleanName = displayName.trim().ifBlank { "Sankalp User" }.take(80)
         val path = "users/$uid"
         return try {
             var newCode = generateRandomCode()
@@ -573,7 +631,7 @@ class TaskRepository(
         enabled: Boolean,
         times: List<String>,
     ): Result<Unit> {
-        val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("लॉग इन आवश्यक है।"))
+        val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("Sign-in required."))
         val path = "users/$uid"
         val cleanTimes = times
             .mapNotNull { ReminderTimeHelper.normalize(it) }
@@ -604,8 +662,8 @@ class TaskRepository(
 
     override suspend fun updateDisplayName(name: String, inviteCode: String, activeLinks: List<PartnerLink>): Result<Unit> {
         val cleanName = name.trim().take(80)
-        if (cleanName.isEmpty()) return Result.failure(IllegalArgumentException("नाम खाली नहीं हो सकता।"))
-        val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("लॉग इन आवश्यक है।"))
+        if (cleanName.isEmpty()) return Result.failure(IllegalArgumentException("Name cannot be empty."))
+        val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("Sign-in required."))
         val path = "users/$uid"
         return try {
             val batch = db.batch()
@@ -644,8 +702,154 @@ class TaskRepository(
         }
     }
 
+    override suspend fun updateProfileDetails(
+        displayName: String,
+        age: Int?,
+        gender: String?,
+        photoBase64: String?,
+        profileCompleted: Boolean,
+        inviteCode: String,
+        activeLinks: List<PartnerLink>,
+    ): Result<Unit> {
+        val cleanName = displayName.trim().take(80)
+        if (cleanName.isEmpty()) return Result.failure(IllegalArgumentException("Name cannot be empty."))
+        if (age != null && (age < 5 || age > 120)) {
+            return Result.failure(IllegalArgumentException("Enter a valid age (5–120)."))
+        }
+        val cleanGender = gender?.takeIf { it in setOf("MALE", "FEMALE", "OTHER") }
+        val cleanPhoto = photoBase64?.takeIf { it.isNotBlank() && it.length <= 100_000 }
+        val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("Sign-in required."))
+        val path = "users/$uid"
+        return try {
+            val batch = db.batch()
+            val userUpdates = mutableMapOf<String, Any>(
+                "displayName" to cleanName,
+                "profileCompleted" to profileCompleted,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            userUpdates["age"] = age ?: FieldValue.delete()
+            userUpdates["gender"] = cleanGender ?: FieldValue.delete()
+            userUpdates["photoBase64"] = cleanPhoto ?: FieldValue.delete()
+            batch.update(db.collection("users").document(uid), userUpdates)
+
+            if (inviteCode.matches(Regex("^[A-Z0-9]{6}$"))) {
+                batch.update(
+                    db.collection("inviteCodes").document(inviteCode),
+                    mapOf("ownerName" to cleanName),
+                )
+            }
+            activeLinks.forEach { activeLink ->
+                if (activeLink.id.isNotBlank()) {
+                    val nameField = if (activeLink.userAUid == uid) "userAName" else "userBName"
+                    val photoField = if (activeLink.userAUid == uid) "userAPhotoBase64" else "userBPhotoBase64"
+                    batch.update(
+                        db.collection("partnerLinks").document(activeLink.id),
+                        mapOf(
+                            nameField to cleanName,
+                            photoField to (cleanPhoto ?: FieldValue.delete()),
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                    )
+                }
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun markProfileCompleted(): Result<Unit> {
+        val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("Sign-in required."))
+        val path = "users/$uid"
+        return try {
+            db.collection("users").document(uid)
+                .update(
+                    mapOf(
+                        "profileCompleted" to true,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun syncMyProfileToPartnerLinks(
+        myUid: String,
+        displayName: String,
+        photoBase64: String?,
+        activeLinks: List<PartnerLink>,
+    ) {
+        val cleanName = displayName.trim().take(80)
+        if (cleanName.isEmpty() || activeLinks.isEmpty()) return
+        val cleanPhoto = photoBase64?.takeIf { it.isNotBlank() && it.length <= 100_000 }
+        val toUpdate = activeLinks.filter { link ->
+            if (link.id.isBlank()) return@filter false
+            val currentName = if (link.userAUid == myUid) link.userAName else link.userBName
+            val currentPhoto = link.myPhotoBase64For(myUid)?.takeIf { it.isNotBlank() }
+            currentName != cleanName || currentPhoto != cleanPhoto
+        }
+        if (toUpdate.isEmpty()) return
+        try {
+            val batch = db.batch()
+            toUpdate.forEach { link ->
+                val nameField = if (link.userAUid == myUid) "userAName" else "userBName"
+                val photoField = if (link.userAUid == myUid) "userAPhotoBase64" else "userBPhotoBase64"
+                batch.update(
+                    db.collection("partnerLinks").document(link.id),
+                    mapOf(
+                        nameField to cleanName,
+                        photoField to (cleanPhoto ?: FieldValue.delete()),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+            }
+            batch.commit().await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "partnerLinks")
+        }
+    }
+
+    override suspend fun updateThemePreferences(
+        themePreset: String,
+        darkModePref: String,
+        frostedGlassEnabled: Boolean,
+    ): Result<Unit> {
+        val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("Sign-in required."))
+        val path = "users/$uid"
+        return try {
+            db.collection("users").document(uid)
+                .update(
+                    mapOf(
+                        "themePreset" to themePreset,
+                        "darkModePref" to darkModePref,
+                        "frostedGlassEnabled" to frostedGlassEnabled,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun saveAiInsight(insight: GeneratedAiInsight): Result<Unit> {
-        val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("लॉग इन आवश्यक है।"))
+        val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("Sign-in required."))
         val path = "aiInsights/$uid"
         return try {
             val docRef = db.collection("aiInsights").document(uid)

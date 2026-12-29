@@ -69,6 +69,10 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
                 docId = GUEST_USER_ID,
                 userId = GUEST_USER_ID,
                 displayName = json.optString("displayName").ifBlank { defaultProfile().displayName },
+                age = if (json.has("age") && !json.isNull("age")) json.optInt("age") else null,
+                gender = json.optString("gender").takeIf { it.isNotBlank() },
+                photoBase64 = json.optString("photoBase64").takeIf { it.isNotBlank() },
+                profileCompleted = json.optBoolean("profileCompleted", true),
                 reminderEnabled = json.optBoolean("reminderEnabled", true),
                 reminderHour = json.optInt("reminderHour", 12),
                 reminderMinute = json.optInt("reminderMinute", 0),
@@ -84,6 +88,10 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
         try {
             val json = JSONObject().apply {
                 put("displayName", profile.displayName)
+                if (profile.age != null) put("age", profile.age)
+                if (!profile.gender.isNullOrBlank()) put("gender", profile.gender)
+                if (!profile.photoBase64.isNullOrBlank()) put("photoBase64", profile.photoBase64)
+                put("profileCompleted", profile.profileCompleted)
                 put("reminderEnabled", profile.reminderEnabled)
                 put("reminderHour", profile.reminderHour)
                 put("reminderMinute", profile.reminderMinute)
@@ -117,6 +125,9 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
                         dateKey = obj.optString("dateKey", DateKeys.today()),
                         status = obj.optString("status", TaskStatus.PENDING.raw),
                         targetMinutes = obj.optLong("targetMinutes", 0L),
+                        missedReason = obj.optString("missedReason").takeIf { it.isNotBlank() },
+                        reminderType = ReminderType.fromRaw(obj.optString("reminderType")).raw,
+                        reminderTime = obj.optString("reminderTime").takeIf { it.isNotBlank() },
                     )
                 )
             }
@@ -141,6 +152,13 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
                         put("dateKey", task.dateKey)
                         put("status", task.status)
                         put("targetMinutes", task.targetMinutes)
+                        if (!task.missedReason.isNullOrBlank()) {
+                            put("missedReason", task.missedReason)
+                        }
+                        put("reminderType", task.parsedReminderType.raw)
+                        if (!task.reminderTime.isNullOrBlank()) {
+                            put("reminderTime", task.reminderTime)
+                        }
                     }
                 )
             }
@@ -172,6 +190,8 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
         targetMinutes: Int,
         myName: String,
         partnerUids: List<String>,
+        reminderType: ReminderType,
+        reminderTime: String?,
     ): Result<Unit> {
         val cleanTitle = title.trim().take(140)
         if (cleanTitle.isEmpty()) {
@@ -191,8 +211,47 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
             dateKey = dateKey,
             status = TaskStatus.PENDING.raw,
             targetMinutes = targetMinutes.coerceIn(0, 600).toLong(),
+            reminderType = reminderType.raw,
+            reminderTime = reminderTime?.let { ReminderTimeHelper.normalize(it) },
         )
         val updated = listOf(item) + tasksFlow.value
+        persistTasks(updated)
+        tasksFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun updateTask(
+        taskId: String,
+        title: String,
+        notes: String,
+        category: TaskCategory,
+        dateKey: String,
+        targetMinutes: Int,
+        reminderType: ReminderType,
+        reminderTime: String?,
+    ): Result<Unit> {
+        val cleanTitle = title.trim().take(140)
+        if (cleanTitle.isEmpty()) {
+            return Result.failure(
+                IllegalArgumentException(if (isEnglish()) "Enter a task name." else "टास्क का नाम लिखें।")
+            )
+        }
+        val cleanReminderTime = reminderTime?.let { ReminderTimeHelper.normalize(it) }
+        val updated = tasksFlow.value.map { task ->
+            if (task.id == taskId) {
+                task.copy(
+                    title = cleanTitle,
+                    notes = notes.trim().take(400).ifBlank { null },
+                    category = category.raw,
+                    dateKey = dateKey,
+                    targetMinutes = targetMinutes.coerceIn(0, 600).toLong(),
+                    reminderType = reminderType.raw,
+                    reminderTime = cleanReminderTime,
+                )
+            } else {
+                task
+            }
+        }
         persistTasks(updated)
         tasksFlow.value = updated
         return Result.success(Unit)
@@ -208,9 +267,18 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
         targetMinutes: Int,
     ): Result<Unit> = cloudOnlyFailure()
 
-    override suspend fun updateTaskStatus(taskId: String, status: TaskStatus): Result<Unit> {
+    override suspend fun updateTaskStatus(
+        taskId: String,
+        status: TaskStatus,
+        missedReason: String?,
+    ): Result<Unit> {
+        val cleanReason = if (status == TaskStatus.MISSED) {
+            missedReason?.trim()?.take(160)?.ifBlank { null }
+        } else {
+            null
+        }
         val updated = tasksFlow.value.map { task ->
-            if (task.id == taskId) task.copy(status = status.raw) else task
+            if (task.id == taskId) task.copy(status = status.raw, missedReason = cleanReason) else task
         }
         persistTasks(updated)
         tasksFlow.value = updated
@@ -274,6 +342,67 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
             )
         }
         val updated = profileFlow.value.copy(displayName = cleanName)
+        persistProfile(updated)
+        profileFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun updateProfileDetails(
+        displayName: String,
+        age: Int?,
+        gender: String?,
+        photoBase64: String?,
+        profileCompleted: Boolean,
+        inviteCode: String,
+        activeLinks: List<PartnerLink>,
+    ): Result<Unit> {
+        val cleanName = displayName.trim().take(80)
+        if (cleanName.isEmpty()) {
+            return Result.failure(
+                IllegalArgumentException(if (isEnglish()) "Name cannot be empty." else "नाम खाली नहीं हो सकता।")
+            )
+        }
+        if (age != null && (age < 5 || age > 120)) {
+            return Result.failure(
+                IllegalArgumentException(if (isEnglish()) "Enter a valid age (5–120)." else "सही उम्र (5–120) दर्ज करें।")
+            )
+        }
+        val updated = profileFlow.value.copy(
+            displayName = cleanName,
+            age = age,
+            gender = gender?.takeIf { it in setOf("MALE", "FEMALE", "OTHER") },
+            photoBase64 = photoBase64?.takeIf { it.isNotBlank() },
+            profileCompleted = profileCompleted,
+        )
+        persistProfile(updated)
+        profileFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun markProfileCompleted(): Result<Unit> {
+        val updated = profileFlow.value.copy(profileCompleted = true)
+        persistProfile(updated)
+        profileFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun syncMyProfileToPartnerLinks(
+        myUid: String,
+        displayName: String,
+        photoBase64: String?,
+        activeLinks: List<PartnerLink>,
+    ) = Unit
+
+    override suspend fun updateThemePreferences(
+        themePreset: String,
+        darkModePref: String,
+        frostedGlassEnabled: Boolean,
+    ): Result<Unit> {
+        val updated = profileFlow.value.copy(
+            themePreset = themePreset,
+            darkModePref = darkModePref,
+            frostedGlassEnabled = frostedGlassEnabled,
+        )
         persistProfile(updated)
         profileFlow.value = updated
         return Result.success(Unit)

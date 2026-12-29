@@ -68,3 +68,9 @@ val SurfaceVariantDark = Color(0xFF3D4946)
 val OnSurfaceVariantDark = Color(0xFFBFCAC6)
 val OutlineDark = Color(0xFF899490)
 val OutlineVariantDark = Color(0xFF3D4946)
+
+// Brand Splash Tokens (matching ic_sankalp_logo and launcher background)
+val SplashBrandTeal = Color(0xFF0D6559)
+val SplashBrandTealDeep = Color(0xFF063D36)
+val SplashAccentDot = Color(0xFFE58252)
+

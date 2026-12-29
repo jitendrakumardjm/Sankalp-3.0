@@ -1,6 +1,7 @@
 package com.example.ui
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,9 @@ import com.example.data.TaskItem
 import com.example.data.TaskStatus
 import com.example.i18n.appStrings
 import com.example.i18n.localizedLabel
+import com.example.ui.theme.floatingPressScale
+import com.example.ui.theme.glassSpecularHighlight
+import com.example.ui.theme.glassStyle
 import com.example.viewmodel.DataUiState
 
 @Composable
@@ -55,10 +59,12 @@ fun CategoryScreen(
     onQuickAdd: (title: String, defaultMinutes: Int) -> Unit,
     onSetStatus: (String, TaskStatus) -> Unit,
     onDeleteTask: (String) -> Unit,
+    onEditTask: (TaskItem) -> Unit = {},
     onOpenAddTask: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val s = appStrings()
+    val glass = glassStyle()
     val accent = categoryAccentColor(category)
     val container = categoryContainerColor(category)
     val activeDateKey = remember(selectedDay) { DateKeys.keyForOffset(selectedDay.offsetDays) }
@@ -135,8 +141,14 @@ fun CategoryScreen(
                     item(key = "cat_hero") {
                         Surface(
                             shape = RoundedCornerShape(24.dp),
-                            color = container.copy(alpha = 0.65f),
-                            modifier = Modifier.fillMaxWidth(),
+                            color = glass.tintedCardFill(container),
+                            border = glass.border(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .glassSpecularHighlight(
+                                    cornerRadius = 24.dp,
+                                    accentColor = accent,
+                                ),
                         ) {
                             Row(
                                 modifier = Modifier
@@ -210,8 +222,10 @@ fun CategoryScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 presets.forEach { (presetTitle, mins) ->
+                                    val chipInteraction = remember { MutableInteractionSource() }
                                     AssistChip(
                                         onClick = { onQuickAdd(presetTitle, mins) },
+                                        interactionSource = chipInteraction,
                                         label = { Text("$presetTitle • ${mins}m") },
                                         leadingIcon = {
                                             Icon(
@@ -221,7 +235,9 @@ fun CategoryScreen(
                                                 modifier = Modifier.size(16.dp),
                                             )
                                         },
-                                        modifier = Modifier.testTag("quick_add_${category.name.lowercase()}_$mins"),
+                                        modifier = Modifier
+                                            .floatingPressScale(chipInteraction, pressedScale = 0.96f)
+                                            .testTag("quick_add_${category.name.lowercase()}_$mins"),
                                     )
                                 }
                             }
@@ -275,6 +291,7 @@ fun CategoryScreen(
                                 showCategoryChip = false,
                                 onSetStatus = { status -> onSetStatus(task.id, status) },
                                 onDelete = { onDeleteTask(task.id) },
+                                onEdit = { onEditTask(task) },
                             )
                         }
                     }

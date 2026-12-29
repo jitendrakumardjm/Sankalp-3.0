@@ -129,7 +129,8 @@ class AiCoachRepository {
         recentTasks: List<TaskItem>,
         overallPercent: Int,
         categoryStats: List<CategoryProgressStats>,
-        language: AppLanguage = AppLanguage.HINDI,
+        topMissedReasons: List<MissedReasonStat> = emptyList(),
+        language: AppLanguage = AppLanguage.ENGLISH,
     ): Result<GeneratedAiInsight> {
         return try {
             val isEn = language == AppLanguage.ENGLISH
@@ -157,6 +158,20 @@ class AiCoachRepository {
                 }
                 .ifBlank { if (isEn) "No pending or missed tasks" else "कोई अधूरा टास्क नहीं" }
 
+            val reasonSummary = topMissedReasons
+                .joinToString(", ") { "${it.reason} (${it.count}x)" }
+                .ifBlank { if (isEn) "No missed reasons logged yet" else "अभी छूटे हुए टास्क का कोई कारण दर्ज नहीं है" }
+
+            val taskReasonExamples = recentTasks
+                .filter { it.parsedStatus == TaskStatus.MISSED && !it.missedReason.isNullOrBlank() }
+                .groupingBy { "${it.title.trim()} [${it.parsedCategory.name}] — ${it.missedReason!!.trim()}" }
+                .eachCount()
+                .entries
+                .sortedByDescending { it.value }
+                .take(8)
+                .joinToString("; ") { "${it.key} (${it.value}x)" }
+                .ifBlank { if (isEn) "None" else "कोई नहीं" }
+
             val catSummary = categoryStats.joinToString(" | ") { stat ->
                 if (isEn) {
                     "${stat.category.name}: ${stat.percent}% (${stat.completed}/${stat.total} done, ${stat.missed} missed, ${stat.totalMinutesCompleted} min)"
@@ -174,12 +189,14 @@ class AiCoachRepository {
                     - Category breakdown: $catSummary
                     - Consistently completed tasks: $completedByTitle
                     - Missed or pending tasks: $missedByTitle
+                    - Top reasons for missed tasks: $reasonSummary
+                    - Specific task & missed reason logs: $taskReasonExamples
 
                     Provide JSON matching the schema:
-                    1. summary: 2 concise encouraging sentences.
+                    1. summary: 2 concise encouraging sentences acknowledging patterns from missed reasons if present.
                     2. easyTasks: 2-4 tasks or areas going smoothly.
-                    3. needsWork: 2-4 tasks or areas needing improvement.
-                    4. tips: 3 practical, immediately actionable tips.
+                    3. needsWork: 2-4 tasks or areas needing improvement (mention specific recurring missed reasons).
+                    4. tips: 3 practical, immediately actionable tips tailored to the logged missed reasons (e.g., rescheduling heavy workouts or study blocks if tired or busy).
                 """.trimIndent()
             } else {
                 """
@@ -190,12 +207,14 @@ class AiCoachRepository {
                     - कैटेगरी अनुसार प्रोग्रेस: $catSummary
                     - सबसे आसानी से पूरे हुए टास्क: $completedByTitle
                     - जो टास्क छूट रहे हैं या बाकी हैं: $missedByTitle
+                    - टास्क छूटने के प्रमुख कारण: $reasonSummary
+                    - किस टास्क को किस कारण से छोड़ा गया: $taskReasonExamples
 
                     कृपया बताएं:
-                    1. summary: 2 वाक्यों का सटीक और प्रेरणादायक सारांश।
+                    1. summary: 2 वाक्यों का सटीक और प्रेरणादायक सारांश (छूटने के मुख्य कारणों को ध्यान में रखते हुए)।
                     2. easyTasks: कौन से टास्क या कैटेगरी आसानी से पूरे हो रहे हैं।
-                    3. needsWork: कहाँ सुधार की ज़रूरत है।
-                    4. tips: कल से तुरंत अपनाने लायक 3 छोटे और ठोस सुझाव।
+                    3. needsWork: कहाँ सुधार की ज़रूरत है (बार-बार आने वाले कारणों का ज़िक्र करें)।
+                    4. tips: दर्ज किए गए कारणों के आधार पर कल से तुरंत अपनाने लायक 3 व्यावहारिक सुझाव (जैसे थकान या व्यस्तता होने पर वर्कआउट/स्टडी का समय बदलना)।
                 """.trimIndent()
             }
 
@@ -235,7 +254,12 @@ class AiCoachRepository {
             )
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "AI suggestion generation timed out", e)
-            Result.failure(IllegalStateException("AI सुझाव तैयार करने में अधिक समय लगा। कृपया पुनः प्रयास करें।"))
+            val timeoutMsg = if (language == AppLanguage.ENGLISH) {
+                "AI suggestions took too long. Please try again."
+            } else {
+                "AI सुझाव तैयार करने में अधिक समय लगा। कृपया पुनः प्रयास करें।"
+            }
+            Result.failure(IllegalStateException(timeoutMsg))
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {

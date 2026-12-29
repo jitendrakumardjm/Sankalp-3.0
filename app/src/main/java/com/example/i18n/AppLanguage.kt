@@ -7,14 +7,18 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.example.data.DayFilter
 import com.example.data.TaskCategory
 import com.example.data.TaskStatus
+import com.example.data.UserGender
+import com.example.ui.theme.DarkModePreference
+import com.example.ui.theme.PosterPreset
+import com.example.ui.theme.ThemePalette
 
 enum class AppLanguage(val code: String, val nativeLabel: String) {
-    HINDI("hi", "हिन्दी"),
-    ENGLISH("en", "English");
+    ENGLISH("en", "English"),
+    HINDI("hi", "हिन्दी");
 
     companion object {
         fun fromCode(code: String?): AppLanguage =
-            entries.firstOrNull { it.code == code } ?: HINDI
+            entries.firstOrNull { it.code == code } ?: ENGLISH
     }
 }
 
@@ -24,7 +28,7 @@ object LanguagePreferences {
 
     fun load(context: Context): AppLanguage {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return AppLanguage.fromCode(prefs.getString(KEY_LANGUAGE, AppLanguage.HINDI.code))
+        return AppLanguage.fromCode(prefs.getString(KEY_LANGUAGE, AppLanguage.ENGLISH.code))
     }
 
     fun save(context: Context, language: AppLanguage) {
@@ -33,595 +37,313 @@ object LanguagePreferences {
     }
 }
 
+/**
+ * Interface (rather than a data class) so adding localized strings can never exceed
+ * the JVM/DEX 255-parameter constructor limit.
+ */
 @Immutable
-data class AppStrings(
-    val language: AppLanguage,
+interface AppStrings {
+    val language: AppLanguage
     // Brand & Auth
-    val appName: String,
-    val appTagline: String,
-    val signInGoogle: String,
-    val signingIn: String,
-    val signInSessionNote: String,
-    val signInPhoneNote: String,
-    val authFeatureTasks: String,
-    val authFeatureAi: String,
-    val authFeaturePartner: String,
-    val authErrNoActivity: String,
-    val authErrMissingConfig: String,
-    val authErrInvalidCred: String,
-    val authErrFailed: String,
+    val appName: String
+    val appTagline: String
+    val signInGoogle: String
+    val signingIn: String
+    val signInSessionNote: String
+    val signInPhoneNote: String
+    val authFeatureTasks: String
+    val authFeatureAi: String
+    val authFeaturePartner: String
+    val authErrNoActivity: String
+    val authErrMissingConfig: String
+    val authErrInvalidCred: String
+    val authErrFailed: String
     // Navigation & Top bar
-    val navTasks: String,
-    val navWorkout: String,
-    val navStudy: String,
-    val navProgress: String,
-    val navPartner: String,
-    val topBarProgress: String,
-    val topBarPartner: String,
+    val navTasks: String
+    val navWorkout: String
+    val navStudy: String
+    val navProgress: String
+    val navPartner: String
+    val topBarProgress: String
+    val topBarPartner: String
     // Day filters
-    val dateYesterday: String,
-    val dateToday: String,
-    val dateTomorrow: String,
+    val dateYesterday: String
+    val dateToday: String
+    val dateTomorrow: String
     // Categories & Statuses
-    val catGeneral: String,
-    val catWorkout: String,
-    val catStudy: String,
-    val statusPending: String,
-    val statusCompleted: String,
-    val statusMissed: String,
-    val statusPendingApproval: String,
-    val statusRejected: String,
+    val catGeneral: String
+    val catWorkout: String
+    val catStudy: String
+    val statusPending: String
+    val statusCompleted: String
+    val statusMissed: String
+    val statusPendingApproval: String
+    val statusRejected: String
     // Common actions
-    val addTask: String,
-    val deleteTask: String,
-    val markDone: String,
-    val markMissed: String,
-    val cancel: String,
-    val delete: String,
-    val save: String,
-    val accept: String,
-    val decline: String,
-    val minutesShort: String,
+    val addTask: String
+    val deleteTask: String
+    val markDone: String
+    val markMissed: String
+    val cancel: String
+    val delete: String
+    val save: String
+    val accept: String
+    val decline: String
+    val minutesShort: String
     // Tasks screen
-    val goalForDay: (String) -> String,
-    val tasksForDay: (String) -> String,
-    val doneLabel: String,
-    val doneCountLabel: String,
-    val pendingCountLabel: String,
-    val missedCountLabel: String,
-    val noTasksHint: String,
-    val totalTasksMeta: (Int, String) -> String,
-    val partnerSentHeader: (Int) -> String,
-    val emptyDayTitle: (String) -> String,
-    val emptyDaySubtitle: String,
-    val addFirstTask: String,
-    val sentByUser: (String) -> String,
+    val goalForDay: (String) -> String
+    val tasksForDay: (String) -> String
+    val doneLabel: String
+    val doneCountLabel: String
+    val pendingCountLabel: String
+    val missedCountLabel: String
+    val noTasksHint: String
+    val totalTasksMeta: (Int, String) -> String
+    val partnerSentHeader: (Int) -> String
+    val emptyDayTitle: (String) -> String
+    val emptyDaySubtitle: String
+    val addFirstTask: String
+    val sentByUser: (String) -> String
     // Category screen
-    val categoryProgressTitle: (String) -> String,
-    val workoutSessionsSummary: (Int, Int, Int) -> String,
-    val studyGoalsSummary: (Int, Int, Int) -> String,
-    val daySummaryLine: (String, Int, Int) -> String,
-    val quickAddForDay: (String) -> String,
-    val emptyCategoryTitle: (String, String) -> String,
-    val addCategoryTask: (String) -> String,
-    val days21Label: String,
-    val workoutPresets: List<Pair<String, Int>>,
-    val studyPresets: List<Pair<String, Int>>,
-    val generalPresets: List<Pair<String, Int>>,
+    val categoryProgressTitle: (String) -> String
+    val workoutSessionsSummary: (Int, Int, Int) -> String
+    val studyGoalsSummary: (Int, Int, Int) -> String
+    val daySummaryLine: (String, Int, Int) -> String
+    val quickAddForDay: (String) -> String
+    val emptyCategoryTitle: (String, String) -> String
+    val addCategoryTask: (String) -> String
+    val days21Label: String
+    val workoutPresets: List<Pair<String, Int>>
+    val studyPresets: List<Pair<String, Int>>
+    val generalPresets: List<Pair<String, Int>>
     // Add task sheet
-    val newTaskTitle: String,
-    val taskNameLabel: String,
-    val taskNamePlaceholder: String,
-    val taskNotesLabel: String,
-    val taskNotesPlaceholder: String,
-    val chooseCategory: String,
-    val chooseDay: String,
-    val targetMinutesLabel: String,
-    val targetMinutesPlaceholder: String,
-    val saveTaskButton: String,
+    val newTaskTitle: String
+    val taskNameLabel: String
+    val taskNamePlaceholder: String
+    val taskNotesLabel: String
+    val taskNotesPlaceholder: String
+    val chooseCategory: String
+    val chooseDay: String
+    val targetMinutesLabel: String
+    val targetMinutesPlaceholder: String
+    val saveTaskButton: String
+    val editTaskTitle: String
+    val updateTaskButton: String
+    val editTaskCd: String
+    val snackTaskUpdated: String
+    // Reminder Type (Notification Only vs Alarm)
+    val reminderTypeLabel: String
+    val reminderTypeNotification: String
+    val reminderTypeAlarm: String
+    val taskReminderTimeLabel: String
+    val taskReminderTimePlaceholder: String
+    val taskReminderTimeClearCd: String
+    val exactAlarmPermissionTitle: String
+    val exactAlarmPermissionSubtitle: String
+    val exactAlarmAllowBtn: String
+    val cdReminderNotification: String
+    val cdReminderAlarm: String
     // Partner approval card
-    val partnerSentTaskTitle: (String) -> String,
+    val partnerSentTaskTitle: (String) -> String
     // Progress & AI screen
-    val last3WeeksTitle: String,
-    val last21Summary: (Int, Int, Int) -> String,
-    val streakLabel: (Int) -> String,
-    val graph21Title: String,
-    val dailyCompletionSubtitle: String,
-    val heatmapTitle: String,
-    val categoryBreakdownTitle: String,
-    val aiTitle: String,
-    val aiSubtitle: String,
-    val aiEasyTitle: String,
-    val aiNeedsWorkTitle: String,
-    val aiTipsTitle: String,
-    val aiEmptyDescription: String,
-    val aiLoading: String,
-    val aiGenerateBtn: String,
-    val aiRefreshBtn: String,
+    val last3WeeksTitle: String
+    val last21Summary: (Int, Int, Int) -> String
+    val streakLabel: (Int) -> String
+    val graph21Title: String
+    val dailyCompletionSubtitle: String
+    val heatmapTitle: String
+    val categoryBreakdownTitle: String
+    val aiTitle: String
+    val aiSubtitle: String
+    val aiEasyTitle: String
+    val aiNeedsWorkTitle: String
+    val aiTipsTitle: String
+    val aiEmptyDescription: String
+    val aiLoading: String
+    val aiGenerateBtn: String
+    val aiRefreshBtn: String
     // Partner screen
-    val myInviteCodeLabel: String,
-    val copyCodeCd: String,
-    val shareCodeCd: String,
-    val rotateCodeCd: String,
-    val shareChooserTitle: String,
-    val shareMessage: (String) -> String,
-    val inviteCodePrivacyNote: String,
-    val incomingForYouTitle: (Int) -> String,
-    val enterPartnerCodeTitle: String,
-    val addAnotherPartnerTitle: String,
-    val enterPartnerCodeSubtitle: String,
-    val codeInputLabel: String,
-    val codeInputPlaceholder: String,
-    val linkPartnerBtn: String,
-    val unlinkDialogTitle: String,
-    val unlinkDialogMessage: String,
-    val linkedBadge: (String) -> String,
-    val linkedPartnersHeader: (Int) -> String,
-    val privacyIsolatedBadge: String,
-    val myDaySummaryTitle: (String) -> String,
-    val statsLine: (Int, Int, Int) -> String,
-    val partnerDayProgress: (String, Int, Int) -> String,
-    val unlinkCd: String,
-    val sendTaskToPartnerTitle: (String) -> String,
-    val writeTaskLabel: String,
-    val writeTaskPlaceholder: String,
-    val sendWithNotificationBtn: String,
-    val viewPartnerTasksTitle: (String) -> String,
-    val partnerEmptyTasks: (String, String) -> String,
-    val defaultPartnerName: String,
-    val snackCodeRotated: (String) -> String,
+    val myInviteCodeLabel: String
+    val copyCodeCd: String
+    val shareCodeCd: String
+    val rotateCodeCd: String
+    val shareChooserTitle: String
+    val shareMessage: (String) -> String
+    val inviteCodePrivacyNote: String
+    val incomingForYouTitle: (Int) -> String
+    val enterPartnerCodeTitle: String
+    val addAnotherPartnerTitle: String
+    val enterPartnerCodeSubtitle: String
+    val codeInputLabel: String
+    val codeInputPlaceholder: String
+    val linkPartnerBtn: String
+    val unlinkDialogTitle: String
+    val unlinkDialogMessage: String
+    val linkedBadge: (String) -> String
+    val linkedPartnersHeader: (Int) -> String
+    val privacyIsolatedBadge: String
+    val myDaySummaryTitle: (String) -> String
+    val statsLine: (Int, Int, Int) -> String
+    val partnerDayProgress: (String, Int, Int) -> String
+    val unlinkCd: String
+    val sendTaskToPartnerTitle: (String) -> String
+    val writeTaskLabel: String
+    val writeTaskPlaceholder: String
+    val sendWithNotificationBtn: String
+    val viewPartnerTasksTitle: (String) -> String
+    val partnerEmptyTasks: (String, String) -> String
+    val defaultPartnerName: String
+    val snackCodeRotated: (String) -> String
     // Settings sheet
-    val settingsTitle: String,
-    val languageTitle: String,
-    val languageSubtitle: String,
-    val yourNameLabel: String,
-    val saveNameBtn: String,
-    val autoReminderTitle: String,
-    val autoReminderSubtitle: String,
-    val reminderTimeTitle: String,
-    val reminderTimesHint: String,
-    val reminderActiveTimesLabel: (Int) -> String,
-    val reminderPresetsLabel: String,
-    val reminderAddCustomBtn: String,
-    val reminderTimePickerTitle: String,
-    val reminderConfirmAdd: String,
-    val reminderRemoveTimeCd: String,
-    val reminderMinOneWarning: String,
-    val reminderMaxLimitWarning: String,
-    val reminderAlreadyAdded: String,
-    val reminderTimeSlots: List<Pair<Int, String>>,
-    val signOutBtn: String,
+    val settingsTitle: String
+    val languageTitle: String
+    val languageSubtitle: String
+    val yourNameLabel: String
+    val saveNameBtn: String
+    // User Profile & Onboarding
+    val profileSectionTitle: String
+    val profileCompleteTitle: String
+    val profileCompleteSubtitle: String
+    val profileFullNameLabel: String
+    val profileEmailReadOnlyLabel: String
+    val profileAgeLabel: String
+    val profileAgePlaceholder: String
+    val profileAgeInvalidError: String
+    val profileGenderLabel: String
+    val genderMale: String
+    val genderFemale: String
+    val genderOther: String
+    val profilePhotoChooseBtn: String
+    val profilePhotoChangeBtn: String
+    val profilePhotoRemoveBtn: String
+    val profilePhotoOptionalNote: String
+    val profilePhotoProcessing: String
+    val profilePhotoError: String
+    val profileSaveBtn: String
+    val profileSaveContinueBtn: String
+    val profileSkipBtn: String
+    val snackProfileSaved: String
+    val cdProfilePhoto: String
+    val profileAndSettingsTitle: String
+    val profileGuestEmailHint: String
+    val profileGuestSyncHint: String
+    val backCd: String
+    val settingsRowPersonalTitle: String
+    val settingsRowPersonalSubtitle: String
+    val settingsRowRemindersTitle: String
+    val settingsRowRemindersSubtitleOff: String
+    val settingsRowRemindersSubtitleOn: (Int) -> String
+    val settingsRowAccountTitle: String
+    val settingsRowAccountSubtitleSignedIn: String
+    val settingsRowAccountSubtitleGuest: String
+    val settingsGuestDisplayName: String
+    // Theme & Appearance
+    val themeSectionTitle: String
+    val themeSectionSubtitle: String
+    val themePaletteLabel: String
+    val paletteForestGreen: String
+    val paletteSunsetOrange: String
+    val paletteOceanBlue: String
+    val paletteRoyalPurple: String
+    val paletteRosePink: String
+    val paletteClassicDark: String
+    val themeModeLabel: String
+    val modeSystem: String
+    val modeLight: String
+    val modeDark: String
+    val frostedGlassTitle: String
+    val frostedGlassSubtitle: String
+    val posterSectionLabel: String
+    val posterNone: String
+    val posterMorningMist: String
+    val posterGoldenSunset: String
+    val posterOceanHorizon: String
+    val posterAuroraNight: String
+    val posterBlossomRose: String
+    val posterCustom: String
+    val posterUploadBtn: String
+    val posterChangeBtn: String
+    val posterRemoveBtn: String
+    val posterProcessing: String
+    val posterError: String
+    val posterDimSliderLabel: (Int) -> String
+    val resetThemeBtn: String
+    val snackThemeReset: String
+    val autoReminderTitle: String
+    val autoReminderSubtitle: String
+    val reminderTimeTitle: String
+    val reminderTimesHint: String
+    val reminderActiveTimesLabel: (Int) -> String
+    val reminderPresetsLabel: String
+    val reminderAddCustomBtn: String
+    val reminderTimePickerTitle: String
+    val reminderConfirmAdd: String
+    val reminderRemoveTimeCd: String
+    val reminderMinOneWarning: String
+    val reminderMaxLimitWarning: String
+    val reminderAlreadyAdded: String
+    val reminderTimeSlots: List<Pair<Int, String>>
+    val signOutBtn: String
     // Snackbars & Errors
-    val snackTaskAdded: String,
-    val snackTaskCompleted: String,
-    val snackTaskMissed: String,
-    val snackTaskAccepted: String,
-    val snackTaskDeclined: String,
-    val snackTaskDeleted: String,
-    val snackPartnerLinked: (String) -> String,
-    val snackPartnerUnlinked: String,
-    val snackTaskSent: String,
-    val snackReminderSet: (Int, Int) -> String,
-    val snackRemindersUpdated: (Int) -> String,
-    val snackReminderOff: String,
-    val snackNameUpdated: String,
-    val snackAiReady: String,
-    val snackCodeCopied: String,
-    val snackLanguageChanged: String,
-    val errAiNeedTasks: String,
-    val errNeedPartnerFirst: String,
+    val snackTaskAdded: String
+    val snackTaskCompleted: String
+    val snackTaskMissed: String
+    val snackTaskMissedWithReason: String
+    // Missed Reason Prompt & Breakdown
+    val missedReasonDialogTitle: String
+    val missedReasonDialogSubtitle: (String) -> String
+    val missedReasonPresets: List<String>
+    val missedReasonCustomLabel: String
+    val missedReasonCustomPlaceholder: String
+    val missedReasonSkipBtn: String
+    val missedReasonSaveBtn: String
+    val missedReasonTagPrefix: String
+    val topMissedReasonsTitle: String
+    val topMissedReasonsSubtitle: String
+    val topMissedReasonsEmpty: String
+    val recentMissedHistoryTitle: String
+    val missedCountTimes: (Int) -> String
+    val snackTaskAccepted: String
+    val snackTaskDeclined: String
+    val snackTaskDeleted: String
+    val snackPartnerLinked: (String) -> String
+    val snackPartnerUnlinked: String
+    val snackTaskSent: String
+    val snackReminderSet: (Int, Int) -> String
+    val snackRemindersUpdated: (Int) -> String
+    val snackReminderOff: String
+    val snackNameUpdated: String
+    val snackAiReady: String
+    val snackCodeCopied: String
+    val snackLanguageChanged: String
+    val errAiNeedTasks: String
+    val errNeedPartnerFirst: String
     // Local / Guest Mode
-    val continueGuestBtn: String,
-    val guestModeBadge: String,
-    val guestCloudOnlyError: String,
-    val guestAiNoticeTitle: String,
-    val guestAiNoticeSubtitle: String,
-    val guestPartnerNoticeTitle: String,
-    val guestPartnerNoticeSubtitle: String,
-    val guestExitToSignInBtn: String,
-    val guestConfigUnavailableNote: String,
+    val continueGuestBtn: String
+    val guestModeBadge: String
+    val guestCloudOnlyError: String
+    val guestAiNoticeTitle: String
+    val guestAiNoticeSubtitle: String
+    val guestPartnerNoticeTitle: String
+    val guestPartnerNoticeSubtitle: String
+    val guestExitToSignInBtn: String
+    val guestConfigUnavailableNote: String
+    val guestSettingsSignInTitle: String
+    val guestSettingsSignInSubtitle: String
+    val guestAiUnlockedNote: String
+    val guestPartnerUnlockedNote: String
     // Content descriptions
-    val cdLoginHero: String,
-    val cdPartnerSync: String,
-    val cdAppLogo: String,
-)
-
-val HindiStrings = AppStrings(
-    language = AppLanguage.HINDI,
-    appName = "संकल्प",
-    appTagline = "रोज़ के संकल्प, वर्कआउट, स्टडी और पार्टनर सिंक — एक साथ।",
-    signInGoogle = "Google (Gmail) से लॉग इन करें",
-    signingIn = "लॉग इन हो रहा है...",
-    signInSessionNote = "एक बार लॉग इन करने के बाद आपका सेशन सुरक्षित रहता है।",
-    signInPhoneNote = "मोबाइल नंबर OTP लॉगिन के लिए Firebase Console में Phone Auth चालू करें।",
-    authFeatureTasks = "टास्क व हिस्ट्री",
-    authFeatureAi = "AI सुझाव",
-    authFeaturePartner = "पार्टनर सिंक",
-    authErrNoActivity = "साइन-इन शुरू करने में समस्या आई। कृपया पुनः प्रयास करें।",
-    authErrMissingConfig = "Google साइन-इन कॉन्फ़िगरेशन नहीं मिला।",
-    authErrInvalidCred = "अमान्य लॉगिन क्रेडेंशियल।",
-    authErrFailed = "लॉग इन पूरा नहीं हो सका।",
-    navTasks = "टास्क",
-    navWorkout = "वर्कआउट",
-    navStudy = "स्टडी",
-    navProgress = "प्रोग्रेस",
-    navPartner = "पार्टनर",
-    topBarProgress = "हिस्ट्री व प्रोग्रेस",
-    topBarPartner = "पार्टनर सिंक",
-    dateYesterday = "पिछला कल",
-    dateToday = "आज",
-    dateTomorrow = "आने-वाला कल",
-    catGeneral = "सामान्य",
-    catWorkout = "वर्कआउट",
-    catStudy = "स्टडी",
-    statusPending = "बाकी",
-    statusCompleted = "पूरा हुआ",
-    statusMissed = "छूट गया",
-    statusPendingApproval = "स्वीकृति बाकी",
-    statusRejected = "अस्वीकृत",
-    addTask = "नया टास्क",
-    deleteTask = "हटाएँ",
-    markDone = "पूरा हुआ चिह्नित",
-    markMissed = "छूट गया चिह्नित करें",
-    cancel = "रद्द करें",
-    delete = "हटाएँ",
-    save = "सेव करें",
-    accept = "स्वीकार करें",
-    decline = "अस्वीकार",
-    minutesShort = "मिनट",
-    goalForDay = { day -> "$day का लक्ष्य" },
-    tasksForDay = { day -> "$day के टास्क" },
-    doneLabel = "पूरा",
-    doneCountLabel = "पूरे",
-    pendingCountLabel = "बाकी",
-    missedCountLabel = "छूटे",
-    noTasksHint = "अभी कोई टास्क नहीं है — शुरू करने के लिए + दबाएँ।",
-    totalTasksMeta = { count, date -> "कुल $count टास्क • $date" },
-    partnerSentHeader = { count -> "पार्टनर से मिले टास्क ($count)" },
-    emptyDayTitle = { day -> "$day की सूची खाली है" },
-    emptyDaySubtitle = "अपना पहला टास्क, वर्कआउट या स्टडी लक्ष्य जोड़ें।",
-    addFirstTask = "पहला टास्क जोड़ें",
-    sentByUser = { name -> "$name द्वारा" },
-    categoryProgressTitle = { cat -> "$cat प्रोग्रेस" },
-    workoutSessionsSummary = { done, total, mins -> "पूरे सत्र: $done/$total • कुल $mins मिनट" },
-    studyGoalsSummary = { done, total, mins -> "पूरे लक्ष्य: $done/$total • कुल $mins मिनट पढ़ाई" },
-    daySummaryLine = { day, done, missed -> "$day: $done पूरे • $missed छूटे" },
-    quickAddForDay = { day -> "झटपट जोड़ें ($day)" },
-    emptyCategoryTitle = { day, cat -> "$day का कोई $cat टास्क नहीं है" },
-    addCategoryTask = { cat -> "$cat टास्क जोड़ें" },
-    days21Label = "21 दिन",
-    workoutPresets = listOf(
-        "सुबह की दौड़" to 30,
-        "सूर्य नमस्कार" to 15,
-        "स्ट्रेंथ ट्रेनिंग" to 45,
-        "स्ट्रेचिंग व योग" to 20,
-    ),
-    studyPresets = listOf(
-        "रिवीज़न सत्र" to 45,
-        "मॉक टेस्ट" to 60,
-        "नोट्स पढ़ना" to 30,
-        "प्रैक्टिस सवाल" to 40,
-    ),
-    generalPresets = listOf(
-        "महत्वपूर्ण काम" to 20,
-        "किताब पढ़ना" to 25,
-    ),
-    newTaskTitle = "नया टास्क जोड़ें",
-    taskNameLabel = "टास्क का नाम",
-    taskNamePlaceholder = "जैसे: सुबह 30 मिनट दौड़ना",
-    taskNotesLabel = "विवरण (वैकल्पिक)",
-    taskNotesPlaceholder = "कोई छोटा नोट या लक्ष्य...",
-    chooseCategory = "कैटेगरी चुनें",
-    chooseDay = "दिन चुनें",
-    targetMinutesLabel = "समय लक्ष्य — मिनट में (वैकल्पिक)",
-    targetMinutesPlaceholder = "उदाहरण: 30",
-    saveTaskButton = "टास्क सेव करें",
-    partnerSentTaskTitle = { name -> "$name ने टास्क भेजा" },
-    last3WeeksTitle = "पिछले 3 हफ़्तों का प्रदर्शन",
-    last21Summary = { done, total, missed -> "कुल $done/$total टास्क पूरे • $missed छूटे" },
-    streakLabel = { days -> "$days दिन की स्ट्रीक" },
-    graph21Title = "21 दिनों का ग्राफ़ (%)",
-    dailyCompletionSubtitle = "प्रतिदिन कंप्लीशन",
-    heatmapTitle = "हीटमैप हिस्ट्री (3 हफ़्ते)",
-    categoryBreakdownTitle = "कैटेगरी अनुसार प्रोग्रेस",
-    aiTitle = "AI स्मार्ट सुझाव",
-    aiSubtitle = "आपके 21 दिनों के डेटा पर आधारित विश्लेषण",
-    aiEasyTitle = "आसानी से पूरे हो रहे हैं",
-    aiNeedsWorkTitle = "जहाँ सुधार की ज़रूरत है",
-    aiTipsTitle = "सुधार के स्मार्ट टिप्स",
-    aiEmptyDescription = "AI आपके पूरे व छूटे हुए टास्क का विश्लेषण करके बताएगा कि क्या अच्छा चल रहा है और किन आदतों पर ध्यान देना ज़रूरी है।",
-    aiLoading = "AI विश्लेषण चल रहा है...",
-    aiGenerateBtn = "स्मार्ट सुझाव प्राप्त करें",
-    aiRefreshBtn = "नए सुझाव अपडेट करें",
-    myInviteCodeLabel = "आपका यूनिक इनवाइट कोड",
-    copyCodeCd = "कोड कॉपी करें",
-    shareCodeCd = "कोड शेयर करें",
-    rotateCodeCd = "नया कोड बनाएँ",
-    shareChooserTitle = "इनवाइट कोड शेयर करें",
-    shareMessage = { code -> "संकल्प ऐप पर मेरे साथ टास्क सिंक करें! मेरा इनवाइट कोड: $code" },
-    inviteCodePrivacyNote = "हर नए पार्टनर को अलग कोड देना हो तो ↻ दबाएँ। पहले से जुड़े पार्टनर सुरक्षित रहेंगे।",
-    incomingForYouTitle = { count -> "आपके लिए आए नए टास्क ($count)" },
-    enterPartnerCodeTitle = "पार्टनर का कोड दर्ज करें",
-    addAnotherPartnerTitle = "एक और पार्टनर जोड़ें",
-    enterPartnerCodeSubtitle = "आप एक से ज़्यादा पार्टनर जोड़ सकते हैं। आपके टास्क हर लिंक किए गए पार्टनर को दिखेंगे, पर वे एक-दूसरे के टास्क नहीं देख सकते।",
-    codeInputLabel = "6-अक्षर का इनवाइट कोड",
-    codeInputPlaceholder = "उदाहरण: SK7P9Q",
-    linkPartnerBtn = "पार्टनर जोड़ें",
-    unlinkDialogTitle = "पार्टनर कनेक्शन हटाएँ?",
-    unlinkDialogMessage = "कनेक्शन हटाने के बाद आप दोनों एक-दूसरे के टास्क नहीं देख पाएंगे। बाकी पार्टनर जुड़े रहेंगे।",
-    linkedBadge = { name -> "$name (लिंक है)" },
-    linkedPartnersHeader = { count -> "जुड़े हुए पार्टनर ($count)" },
-    privacyIsolatedBadge = "प्राइवेसी सुरक्षित: आपके पार्टनर एक-दूसरे के टास्क कभी नहीं देख सकते।",
-    myDaySummaryTitle = { day -> "मेरी प्रोग्रेस ($day)" },
-    statsLine = { done, pending, missed -> "$done पूरे • $pending बाकी • $missed छूटे" },
-    partnerDayProgress = { day, done, total -> "$day: $done/$total टास्क पूरे" },
-    unlinkCd = "कनेक्शन हटाएँ",
-    sendTaskToPartnerTitle = { name -> "$name को प्राइवेट टास्क भेजें" },
-    writeTaskLabel = "टास्क लिखें",
-    writeTaskPlaceholder = "जैसे: शाम को 20 मिनट वॉक करें",
-    sendWithNotificationBtn = "भेजें (नोटिफिकेशन सहित)",
-    viewPartnerTasksTitle = { name -> "$name के टास्क देखें" },
-    partnerEmptyTasks = { day, name -> "$day के लिए $name का कोई टास्क नहीं है।" },
-    defaultPartnerName = "पार्टनर",
-    snackCodeRotated = { code -> "नया इनवाइट कोड तैयार: $code (पुराने पार्टनर सुरक्षित हैं)" },
-    settingsTitle = "प्रोफ़ाइल और रिमाइंडर",
-    languageTitle = "ऐप की भाषा / Language",
-    languageSubtitle = "हिन्दी या English तुरंत बदलें",
-    yourNameLabel = "आपका नाम",
-    saveNameBtn = "नाम सेव करें",
-    autoReminderTitle = "ऑटोमैटिक रिमाइंडर",
-    autoReminderSubtitle = "अधूरे टास्क रहने पर चुने हुए हर समय पर रोज़ाना सूचना भेजें",
-    reminderTimeTitle = "रिमाइंडर समय (एक से ज़्यादा जोड़ें)",
-    reminderTimesHint = "जैसे दोपहर 12:00 और शाम 4:00 — हर चुने गए समय पर बार-बार रिमाइंडर मिलेगा।",
-    reminderActiveTimesLabel = { count -> "सेव किए गए समय ($count)" },
-    reminderPresetsLabel = "जल्दी चुनें / हटाएँ",
-    reminderAddCustomBtn = "कस्टम समय जोड़ें",
-    reminderTimePickerTitle = "नया रिमाइंडर समय चुनें",
-    reminderConfirmAdd = "जोड़ें",
-    reminderRemoveTimeCd = "रिमाइंडर समय हटाएँ",
-    reminderMinOneWarning = "कम से कम 1 रिमाइंडर समय रखें या स्विच बंद करें।",
-    reminderMaxLimitWarning = "अधिकतम 12 रिमाइंडर समय जोड़े जा सकते हैं।",
-    reminderAlreadyAdded = "यह समय पहले से जुड़ा हुआ है।",
-    reminderTimeSlots = listOf(
-        9 to "सुबह 9:00",
-        12 to "दोपहर 12:00",
-        16 to "शाम 4:00",
-        20 to "रात 8:00",
-    ),
-    signOutBtn = "लॉग आउट करें",
-    snackTaskAdded = "टास्क जुड़ गया!",
-    snackTaskCompleted = "बढ़िया! टास्क पूरा हुआ।",
-    snackTaskMissed = "छूट गया चिह्नित किया गया।",
-    snackTaskAccepted = "टास्क स्वीकार होकर लिस्ट में जुड़ गया।",
-    snackTaskDeclined = "पार्टनर टास्क अस्वीकार किया गया।",
-    snackTaskDeleted = "टास्क हटा दिया गया।",
-    snackPartnerLinked = { name -> "$name से सफलतापूर्वक जुड़ गए!" },
-    snackPartnerUnlinked = "पार्टनर कनेक्शन हटा दिया गया।",
-    snackTaskSent = "टास्क भेजा गया! पार्टनर को नोटिफिकेशन मिलेगा।",
-    snackReminderSet = { h, m -> String.format("दैनिक रिमाइंडर %02d:%02d बजे सेट हुआ।", h, m) },
-    snackRemindersUpdated = { count -> "रोज़ाना $count रिमाइंडर समय सेट हो गए!" },
-    snackReminderOff = "रिमाइंडर बंद कर दिया गया।",
-    snackNameUpdated = "नाम अपडेट हो गया।",
-    snackAiReady = "AI स्मार्ट सुझाव तैयार हैं!",
-    snackCodeCopied = "इनवाइट कोड कॉपी हो गया!",
-    snackLanguageChanged = "भाषा हिन्दी सेट हो गई!",
-    errAiNeedTasks = "सुझाव के लिए पहले कम से कम 1 टास्क जोड़ें और ट्रैक करें।",
-    errNeedPartnerFirst = "पहले पार्टनर को इनवाइट कोड से लिंक करें।",
-    continueGuestBtn = "बिना लॉग इन के जारी रखें (ऑफ़लाइन)",
-    guestModeBadge = "लोकल मोड • डेटा इस फ़ोन पर सेव है",
-    guestCloudOnlyError = "यह सुविधा (AI सुझाव और पार्टनर सिंक) केवल क्लाउड लॉगिन के साथ उपलब्ध है।",
-    guestAiNoticeTitle = "AI सुझाव ऑफ़लाइन मोड में उपलब्ध नहीं हैं",
-    guestAiNoticeSubtitle = "टास्क, वर्कआउट, स्टडी, 21-दिन प्रोग्रेस और रिमाइंडर सामान्य रूप से काम कर रहे हैं। AI सुझाव के लिए Firebase सेटअप और Google लॉगिन आवश्यक है।",
-    guestPartnerNoticeTitle = "पार्टनर सिंक ऑफ़लाइन मोड में बंद है",
-    guestPartnerNoticeSubtitle = "क्लाउड कॉन्फ़िगरेशन या लॉगिन न होने के कारण आप अभी लोकल मोड में हैं। आपके सभी टास्क सुरक्षित रूप से इसी फ़ोन पर सेव रहते हैं।",
-    guestExitToSignInBtn = "लॉगिन स्क्रीन पर जाएँ",
-    guestConfigUnavailableNote = "Firebase / Google Sign-In कॉन्फ़िगर नहीं है — ऐप ऑफ़लाइन मोड में चल रहा है।",
-    cdLoginHero = "संकल्प दैनिक टास्क ट्रैकर इलस्ट्रेशन",
-    cdPartnerSync = "पार्टनर सिंक इलस्ट्रेशन",
-    cdAppLogo = "संकल्प ऐप लोगो",
-)
-
-val EnglishStrings = AppStrings(
-    language = AppLanguage.ENGLISH,
-    appName = "Sankalp",
-    appTagline = "Daily goals, workouts, study & partner sync — all in one place.",
-    signInGoogle = "Sign in with Google (Gmail)",
-    signingIn = "Signing in...",
-    signInSessionNote = "Your session stays signed in securely across restarts.",
-    signInPhoneNote = "For phone OTP login, enable Phone Auth in the Firebase Console.",
-    authFeatureTasks = "Tasks & History",
-    authFeatureAi = "AI Insights",
-    authFeaturePartner = "Partner Sync",
-    authErrNoActivity = "Couldn't launch sign-in. Please try again.",
-    authErrMissingConfig = "Google Sign-In configuration not found.",
-    authErrInvalidCred = "Invalid login credential.",
-    authErrFailed = "Sign-in failed. Please try again.",
-    navTasks = "Tasks",
-    navWorkout = "Workout",
-    navStudy = "Study",
-    navProgress = "Progress",
-    navPartner = "Partner",
-    topBarProgress = "History & Progress",
-    topBarPartner = "Partner Sync",
-    dateYesterday = "Yesterday",
-    dateToday = "Today",
-    dateTomorrow = "Tomorrow",
-    catGeneral = "General",
-    catWorkout = "Workout",
-    catStudy = "Study",
-    statusPending = "Pending",
-    statusCompleted = "Completed",
-    statusMissed = "Missed",
-    statusPendingApproval = "Awaiting Reply",
-    statusRejected = "Declined",
-    addTask = "New Task",
-    deleteTask = "Delete",
-    markDone = "Mark completed",
-    markMissed = "Mark missed",
-    cancel = "Cancel",
-    delete = "Remove",
-    save = "Save",
-    accept = "Accept",
-    decline = "Decline",
-    minutesShort = "min",
-    goalForDay = { day -> "$day's Goal" },
-    tasksForDay = { day -> "$day's Tasks" },
-    doneLabel = "Done",
-    doneCountLabel = "Done",
-    pendingCountLabel = "Left",
-    missedCountLabel = "Missed",
-    noTasksHint = "No tasks yet — tap + to get started.",
-    totalTasksMeta = { count, date -> "$count tasks total • $date" },
-    partnerSentHeader = { count -> "From Your Partner ($count)" },
-    emptyDayTitle = { day -> "$day's list is empty" },
-    emptyDaySubtitle = "Add your first task, workout, or study goal.",
-    addFirstTask = "Add First Task",
-    sentByUser = { name -> "By $name" },
-    categoryProgressTitle = { cat -> "$cat Progress" },
-    workoutSessionsSummary = { done, total, mins -> "Sessions done: $done/$total • $mins min total" },
-    studyGoalsSummary = { done, total, mins -> "Goals done: $done/$total • $mins min studied" },
-    daySummaryLine = { day, done, missed -> "$day: $done done • $missed missed" },
-    quickAddForDay = { day -> "Quick add ($day)" },
-    emptyCategoryTitle = { day, cat -> "No $cat tasks for $day" },
-    addCategoryTask = { cat -> "Add $cat Task" },
-    days21Label = "21 days",
-    workoutPresets = listOf(
-        "Morning Run" to 30,
-        "Surya Namaskar" to 15,
-        "Strength Training" to 45,
-        "Stretching & Yoga" to 20,
-    ),
-    studyPresets = listOf(
-        "Revision Session" to 45,
-        "Mock Test" to 60,
-        "Read Notes" to 30,
-        "Practice Questions" to 40,
-    ),
-    generalPresets = listOf(
-        "Priority Task" to 20,
-        "Read a Book" to 25,
-    ),
-    newTaskTitle = "Add New Task",
-    taskNameLabel = "Task name",
-    taskNamePlaceholder = "e.g. 30 min morning run",
-    taskNotesLabel = "Notes (optional)",
-    taskNotesPlaceholder = "Short note or target...",
-    chooseCategory = "Category",
-    chooseDay = "Day",
-    targetMinutesLabel = "Target time in minutes (optional)",
-    targetMinutesPlaceholder = "e.g. 30",
-    saveTaskButton = "Save Task",
-    partnerSentTaskTitle = { name -> "$name sent you a task" },
-    last3WeeksTitle = "Last 3 Weeks Overview",
-    last21Summary = { done, total, missed -> "$done/$total tasks completed • $missed missed" },
-    streakLabel = { days -> "$days-day streak" },
-    graph21Title = "21-Day Completion (%)",
-    dailyCompletionSubtitle = "Daily rate",
-    heatmapTitle = "Activity Heatmap (3 Weeks)",
-    categoryBreakdownTitle = "Category Progress",
-    aiTitle = "AI Smart Suggestions",
-    aiSubtitle = "Based on your last 21 days of tasks",
-    aiEasyTitle = "Going Smoothly",
-    aiNeedsWorkTitle = "Needs Improvement",
-    aiTipsTitle = "Actionable Tips",
-    aiEmptyDescription = "AI analyzes your completed and missed tasks to highlight what's working well and where you can improve.",
-    aiLoading = "Analyzing your progress...",
-    aiGenerateBtn = "Get Smart Suggestions",
-    aiRefreshBtn = "Refresh Suggestions",
-    myInviteCodeLabel = "Your Unique Invite Code",
-    copyCodeCd = "Copy code",
-    shareCodeCd = "Share code",
-    rotateCodeCd = "Generate new code",
-    shareChooserTitle = "Share invite code",
-    shareMessage = { code -> "Sync your daily tasks with me on Sankalp! My invite code: $code" },
-    inviteCodePrivacyNote = "Tap ↻ to generate a fresh code for a new partner without breaking existing links.",
-    incomingForYouTitle = { count -> "New Tasks for You ($count)" },
-    enterPartnerCodeTitle = "Enter Partner Code",
-    addAnotherPartnerTitle = "Add Another Partner",
-    enterPartnerCodeSubtitle = "Link multiple partners privately. Each partner sees your tasks, and you see theirs — but partners can never see each other's tasks.",
-    codeInputLabel = "6-character invite code",
-    codeInputPlaceholder = "e.g. SK7P9Q",
-    linkPartnerBtn = "Link Partner",
-    unlinkDialogTitle = "Unlink partner?",
-    unlinkDialogMessage = "After unlinking, you will no longer see each other's tasks. Your other partners stay linked.",
-    linkedBadge = { name -> "$name (Linked)" },
-    linkedPartnersHeader = { count -> "Linked Partners ($count)" },
-    privacyIsolatedBadge = "Privacy protected: your partners can never see each other's tasks.",
-    myDaySummaryTitle = { day -> "My Progress ($day)" },
-    statsLine = { done, pending, missed -> "$done done • $pending left • $missed missed" },
-    partnerDayProgress = { day, done, total -> "$day: $done/$total tasks done" },
-    unlinkCd = "Unlink partner",
-    sendTaskToPartnerTitle = { name -> "Send a private task to $name" },
-    writeTaskLabel = "Write a task",
-    writeTaskPlaceholder = "e.g. 20 min evening walk",
-    sendWithNotificationBtn = "Send (with Notification)",
-    viewPartnerTasksTitle = { name -> "$name's Tasks" },
-    partnerEmptyTasks = { day, name -> "No tasks for $name on $day." },
-    defaultPartnerName = "Partner",
-    snackCodeRotated = { code -> "New invite code ready: $code (existing partners stay linked)" },
-    settingsTitle = "Profile, Language & Reminders",
-    languageTitle = "App Language / भाषा",
-    languageSubtitle = "Switch instantly between Hindi and English",
-    yourNameLabel = "Your name",
-    saveNameBtn = "Save Name",
-    autoReminderTitle = "Automatic Reminders",
-    autoReminderSubtitle = "Send daily alerts at every selected time when tasks are pending",
-    reminderTimeTitle = "Reminder times (add multiple)",
-    reminderTimesHint = "e.g. 12:00 PM & 4:00 PM — you'll be reminded every day at each selected time.",
-    reminderActiveTimesLabel = { count -> "Active times ($count)" },
-    reminderPresetsLabel = "Quick toggle",
-    reminderAddCustomBtn = "Add custom time",
-    reminderTimePickerTitle = "Pick a reminder time",
-    reminderConfirmAdd = "Add",
-    reminderRemoveTimeCd = "Remove reminder time",
-    reminderMinOneWarning = "Keep at least 1 reminder time or turn reminders off.",
-    reminderMaxLimitWarning = "You can add up to 12 reminder times.",
-    reminderAlreadyAdded = "This time is already added.",
-    reminderTimeSlots = listOf(
-        9 to "9:00 AM",
-        12 to "12:00 PM",
-        16 to "4:00 PM",
-        20 to "8:00 PM",
-    ),
-    signOutBtn = "Sign Out",
-    snackTaskAdded = "Task added!",
-    snackTaskCompleted = "Great! Task completed.",
-    snackTaskMissed = "Marked as missed.",
-    snackTaskAccepted = "Task accepted and added to your list.",
-    snackTaskDeclined = "Partner task declined.",
-    snackTaskDeleted = "Task deleted.",
-    snackPartnerLinked = { name -> "Linked successfully with $name!" },
-    snackPartnerUnlinked = "Partner unlinked.",
-    snackTaskSent = "Task sent! Your partner will be notified.",
-    snackReminderSet = { h, m -> String.format("Daily reminder set for %02d:%02d.", h, m) },
-    snackRemindersUpdated = { count -> if (count == 1) "1 daily reminder time saved!" else "$count daily reminder times saved!" },
-    snackReminderOff = "Reminders turned off.",
-    snackNameUpdated = "Name updated.",
-    snackAiReady = "AI smart suggestions are ready!",
-    snackCodeCopied = "Invite code copied!",
-    snackLanguageChanged = "Language switched to English!",
-    errAiNeedTasks = "Add and track at least 1 task first to get AI suggestions.",
-    errNeedPartnerFirst = "Link a partner using an invite code first.",
-    continueGuestBtn = "Continue Offline (Guest Mode)",
-    guestModeBadge = "Local mode • saved on this device",
-    guestCloudOnlyError = "This feature (AI insights & partner sync) requires cloud sign-in.",
-    guestAiNoticeTitle = "AI insights are unavailable offline",
-    guestAiNoticeSubtitle = "Tasks, Workout, Study, 21-day progress, and daily reminders all work normally. Firebase setup and Google Sign-In are needed for AI suggestions.",
-    guestPartnerNoticeTitle = "Partner sync is paused in local mode",
-    guestPartnerNoticeSubtitle = "You're currently in offline guest mode because cloud sign-in isn't active. All your tasks stay safely saved on this device.",
-    guestExitToSignInBtn = "Back to Sign-In",
-    guestConfigUnavailableNote = "Firebase / Google Sign-In is not configured — running in local offline mode.",
-    cdLoginHero = "Sankalp daily task tracker illustration",
-    cdPartnerSync = "Partner sync illustration",
-    cdAppLogo = "Sankalp app logo",
-)
+    val cdLoginHero: String
+    val cdPartnerSync: String
+    val cdAppLogo: String
+}
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {
     AppLanguage.HINDI -> HindiStrings
     AppLanguage.ENGLISH -> EnglishStrings
 }
 
-val LocalAppStrings = staticCompositionLocalOf<AppStrings> { HindiStrings }
+val LocalAppStrings = staticCompositionLocalOf<AppStrings> { EnglishStrings }
 
 @Composable
 fun appStrings(): AppStrings = LocalAppStrings.current
@@ -644,4 +366,35 @@ fun DayFilter.localizedLabel(strings: AppStrings): String = when (this) {
     DayFilter.YESTERDAY -> strings.dateYesterday
     DayFilter.TODAY -> strings.dateToday
     DayFilter.TOMORROW -> strings.dateTomorrow
+}
+
+fun UserGender.localizedLabel(strings: AppStrings): String = when (this) {
+    UserGender.MALE -> strings.genderMale
+    UserGender.FEMALE -> strings.genderFemale
+    UserGender.OTHER -> strings.genderOther
+}
+
+fun ThemePalette.localizedLabel(strings: AppStrings): String = when (this) {
+    ThemePalette.FOREST_GREEN -> strings.paletteForestGreen
+    ThemePalette.SUNSET_ORANGE -> strings.paletteSunsetOrange
+    ThemePalette.OCEAN_BLUE -> strings.paletteOceanBlue
+    ThemePalette.ROYAL_PURPLE -> strings.paletteRoyalPurple
+    ThemePalette.ROSE_PINK -> strings.paletteRosePink
+    ThemePalette.CLASSIC_DARK -> strings.paletteClassicDark
+}
+
+fun DarkModePreference.localizedLabel(strings: AppStrings): String = when (this) {
+    DarkModePreference.SYSTEM -> strings.modeSystem
+    DarkModePreference.LIGHT -> strings.modeLight
+    DarkModePreference.DARK -> strings.modeDark
+}
+
+fun PosterPreset.localizedLabel(strings: AppStrings): String = when (this) {
+    PosterPreset.NONE -> strings.posterNone
+    PosterPreset.MORNING_MIST -> strings.posterMorningMist
+    PosterPreset.GOLDEN_SUNSET -> strings.posterGoldenSunset
+    PosterPreset.OCEAN_HORIZON -> strings.posterOceanHorizon
+    PosterPreset.AURORA_NIGHT -> strings.posterAuroraNight
+    PosterPreset.BLOSSOM_ROSE -> strings.posterBlossomRose
+    PosterPreset.CUSTOM -> strings.posterCustom
 }

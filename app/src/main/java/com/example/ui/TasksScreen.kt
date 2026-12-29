@@ -43,6 +43,8 @@ import com.example.i18n.localizedLabel
 import com.example.ui.theme.MissedRed
 import com.example.ui.theme.PendingAmber
 import com.example.ui.theme.SuccessGreen
+import com.example.ui.theme.glassSpecularHighlight
+import com.example.ui.theme.glassStyle
 import com.example.viewmodel.DataUiState
 
 @Composable
@@ -53,10 +55,12 @@ fun TasksScreen(
     onSelectDay: (DayFilter) -> Unit,
     onSetStatus: (String, TaskStatus) -> Unit,
     onDeleteTask: (String) -> Unit,
+    onEditTask: (TaskItem) -> Unit = {},
     onOpenAddTask: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val s = appStrings()
+    val glass = glassStyle()
     val activeDateKey = remember(selectedDay) { DateKeys.keyForOffset(selectedDay.offsetDays) }
     val dayLabel = selectedDay.localizedLabel(s)
 
@@ -144,8 +148,11 @@ fun TasksScreen(
                     item(key = "summary_card") {
                         Surface(
                             shape = RoundedCornerShape(24.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                            modifier = Modifier.fillMaxWidth(),
+                            color = glass.tintedCardFill(MaterialTheme.colorScheme.primaryContainer),
+                            border = glass.border(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .glassSpecularHighlight(cornerRadius = 24.dp),
                         ) {
                             Row(
                                 modifier = Modifier
@@ -239,8 +246,11 @@ fun TasksScreen(
                         item(key = "empty_tasks") {
                             Surface(
                                 shape = RoundedCornerShape(24.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                modifier = Modifier.fillMaxWidth(),
+                                color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLow),
+                                border = glass.border(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .glassSpecularHighlight(cornerRadius = 24.dp),
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -288,6 +298,7 @@ fun TasksScreen(
                                 showCategoryChip = true,
                                 onSetStatus = { status -> onSetStatus(task.id, status) },
                                 onDelete = { onDeleteTask(task.id) },
+                                onEdit = { onEditTask(task) },
                             )
                         }
                     }

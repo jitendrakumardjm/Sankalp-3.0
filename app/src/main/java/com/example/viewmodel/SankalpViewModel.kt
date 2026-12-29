@@ -9,7 +9,9 @@ import com.example.data.CategoryProgressStats
 import com.example.data.DailyProgressPoint
 import com.example.data.DateKeys
 import com.example.data.DayFilter
+import com.example.data.MissedReasonStat
 import com.example.data.PartnerLink
+import com.example.data.ReminderType
 import com.example.data.TaskCategory
 import com.example.data.TaskDataSource
 import com.example.data.TaskItem
@@ -20,6 +22,7 @@ import com.example.i18n.AppStrings
 import com.example.i18n.LanguagePreferences
 import com.example.i18n.stringsFor
 import com.example.notifications.NotificationHelper
+import com.example.notifications.TaskAlarmScheduler
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +55,8 @@ data class DashboardMetrics(
     val overallPercent: Int,
     val categoryStats: List<CategoryProgressStats>,
     val streakDays: Int,
+    val topMissedReasons: List<MissedReasonStat> = emptyList(),
+    val recentMissedTasks: List<TaskItem> = emptyList(),
 )
 
 class SankalpViewModel(
@@ -90,7 +95,12 @@ class SankalpViewModel(
             .catch { error ->
                 val firestoreError = unwrapFirestoreError(error)
                 if (firestoreError == null && error is CancellationException) throw error
-                emit(DataUiState.Error((firestoreError ?: error).message ?: "प्रोफ़ाइल लोड नहीं हो सकी।"))
+                emit(
+                    DataUiState.Error(
+                        (firestoreError ?: error).message
+                            ?: if (currentLanguage() == AppLanguage.ENGLISH) "Failed to load profile." else "प्रोफ़ाइल लोड नहीं हो सकी।"
+                    )
+                )
             }
             .stateIn(
                 scope = viewModelScope,
@@ -108,7 +118,12 @@ class SankalpViewModel(
             .catch { error ->
                 val firestoreError = unwrapFirestoreError(error)
                 if (firestoreError == null && error is CancellationException) throw error
-                emit(DataUiState.Error((firestoreError ?: error).message ?: "पार्टनर जानकारी लोड नहीं हो सकी।"))
+                emit(
+                    DataUiState.Error(
+                        (firestoreError ?: error).message
+                            ?: if (currentLanguage() == AppLanguage.ENGLISH) "Failed to load partner info." else "पार्टनर जानकारी लोड नहीं हो सकी।"
+                    )
+                )
             }
             .stateIn(
                 scope = viewModelScope,
@@ -125,7 +140,12 @@ class SankalpViewModel(
             .catch { error ->
                 val firestoreError = unwrapFirestoreError(error)
                 if (firestoreError == null && error is CancellationException) throw error
-                emit(DataUiState.Error((firestoreError ?: error).message ?: "टास्क लोड करने में समस्या आई।"))
+                emit(
+                    DataUiState.Error(
+                        (firestoreError ?: error).message
+                            ?: if (currentLanguage() == AppLanguage.ENGLISH) "Failed to load tasks." else "टास्क लोड करने में समस्या आई।"
+                    )
+                )
             }
             .stateIn(
                 scope = viewModelScope,
@@ -139,7 +159,12 @@ class SankalpViewModel(
             .catch { error ->
                 val firestoreError = unwrapFirestoreError(error)
                 if (firestoreError == null && error is CancellationException) throw error
-                emit(DataUiState.Error((firestoreError ?: error).message ?: "AI सुझाव लोड नहीं हो सके।"))
+                emit(
+                    DataUiState.Error(
+                        (firestoreError ?: error).message
+                            ?: if (currentLanguage() == AppLanguage.ENGLISH) "Failed to load AI suggestions." else "AI सुझाव लोड नहीं हो सके।"
+                    )
+                )
             }
             .stateIn(
                 scope = viewModelScope,
@@ -186,11 +211,20 @@ class SankalpViewModel(
 
     init {
         NotificationHelper.ensureChannels(appContext)
+        TaskAlarmScheduler.ensureChannels(appContext)
         viewModelScope.launch {
             repository.ensureUserProfile()
                 .onFailure { err ->
-                    _snackbarMessage.value = err.localizedMessage ?: "प्रोफ़ाइल सेटअप में समस्या आई।"
+                    _snackbarMessage.value = err.localizedMessage
+                        ?: if (currentLanguage() == AppLanguage.ENGLISH) "Failed to set up profile." else "प्रोफ़ाइल सेटअप में समस्या आई।"
                 }
+        }
+        viewModelScope.launch {
+            allTasksState.collect { tasksUi ->
+                val tasks = (tasksUi as? DataUiState.Success)?.data ?: return@collect
+                val myTasks = tasks.filter { it.ownerUid == userId }
+                TaskAlarmScheduler.syncTaskAlerts(appContext, myTasks)
+            }
         }
         viewModelScope.launch {
             combine(profileState, allTasksState) { profileUi, tasksUi ->
@@ -212,7 +246,7 @@ class SankalpViewModel(
                 )
             }
         }
-        // Auto-sync own self-tasks whenever linked partners change (cloud mode only).
+        // Auto-sync own self-tasks and public profile (name + DP) whenever linked partners change (cloud mode only).
         if (!isOfflineGuest) {
             viewModelScope.launch {
                 partnerLinksState.collect { linksUi ->
@@ -222,6 +256,22 @@ class SankalpViewModel(
                     if (lastSyncedPartnerUids != partnerSet) {
                         lastSyncedPartnerUids = partnerSet
                         repository.syncMySelfTasksWithPartners(userId, partnerUids)
+                    }
+                }
+            }
+            viewModelScope.launch {
+                combine(profileState, partnerLinksState) { profileUi, linksUi ->
+                    profileUi to linksUi
+                }.collect { (profileUi, linksUi) ->
+                    val profile = (profileUi as? DataUiState.Success)?.data ?: return@collect
+                    val links = (linksUi as? DataUiState.Success)?.data ?: return@collect
+                    if (links.isNotEmpty()) {
+                        repository.syncMyProfileToPartnerLinks(
+                            myUid = userId,
+                            displayName = profile.displayName,
+                            photoBase64 = profile.photoBase64,
+                            activeLinks = links,
+                        )
                     }
                 }
             }
@@ -249,7 +299,7 @@ class SankalpViewModel(
                 NotificationHelper.showPartnerTaskNotification(
                     context = appContext,
                     taskId = task.id,
-                    senderName = task.createdByName.ifBlank { "पार्टनर" },
+                    senderName = task.createdByName.ifBlank { currentStrings().defaultPartnerName },
                     taskTitle = task.title,
                 )
             }
@@ -304,6 +354,23 @@ class SankalpViewModel(
             }
         }
 
+        val missedWithReasons = tasksInRange
+            .filter { it.parsedStatus == TaskStatus.MISSED && !it.missedReason.isNullOrBlank() }
+        val topMissedReasons = missedWithReasons
+            .groupBy { it.missedReason!!.trim().lowercase() }
+            .values
+            .map { group ->
+                MissedReasonStat(
+                    reason = group.first().missedReason!!.trim(),
+                    count = group.size,
+                )
+            }
+            .sortedByDescending { it.count }
+            .take(6)
+        val recentMissedTasks = missedWithReasons
+            .sortedByDescending { it.dateKey }
+            .take(5)
+
         return DashboardMetrics(
             last21Days = dailyPoints,
             total21Days = total,
@@ -312,6 +379,8 @@ class SankalpViewModel(
             overallPercent = overallPct,
             categoryStats = categoryStats,
             streakDays = streak,
+            topMissedReasons = topMissedReasons,
+            recentMissedTasks = recentMissedTasks,
         )
     }
 
@@ -339,6 +408,8 @@ class SankalpViewModel(
         category: TaskCategory,
         dateKey: String,
         targetMinutes: Int,
+        reminderType: ReminderType = ReminderType.NOTIFICATION,
+        reminderTime: String? = null,
     ) {
         val s = currentStrings()
         val myName = (profileState.value as? DataUiState.Success)?.data?.displayName ?: s.defaultPartnerName
@@ -354,6 +425,8 @@ class SankalpViewModel(
                 targetMinutes = targetMinutes,
                 myName = myName,
                 partnerUids = partnerUids,
+                reminderType = reminderType,
+                reminderTime = reminderTime,
             ).onSuccess {
                 _snackbarMessage.value = s.snackTaskAdded
             }.onFailure { err ->
@@ -364,14 +437,62 @@ class SankalpViewModel(
         }
     }
 
-    fun updateTaskStatus(taskId: String, newStatus: TaskStatus) {
+    fun updateTask(
+        taskId: String,
+        title: String,
+        notes: String,
+        category: TaskCategory,
+        dateKey: String,
+        targetMinutes: Int,
+        reminderType: ReminderType = ReminderType.NOTIFICATION,
+        reminderTime: String? = null,
+    ) {
         val s = currentStrings()
         viewModelScope.launch {
-            repository.updateTaskStatus(taskId, newStatus)
+            _isBusy.value = true
+            repository.updateTask(
+                taskId = taskId,
+                title = title,
+                notes = notes,
+                category = category,
+                dateKey = dateKey,
+                targetMinutes = targetMinutes,
+                reminderType = reminderType,
+                reminderTime = reminderTime,
+            ).onSuccess {
+                _snackbarMessage.value = s.snackTaskUpdated
+            }.onFailure { err ->
+                _snackbarMessage.value = err.localizedMessage
+                    ?: if (s.language == AppLanguage.ENGLISH) "Failed to update task." else "टास्क अपडेट नहीं हो सका।"
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun updateTaskStatus(
+        taskId: String,
+        newStatus: TaskStatus,
+        missedReason: String? = null,
+    ) {
+        val s = currentStrings()
+        val cleanReason = if (newStatus == TaskStatus.MISSED) {
+            missedReason?.trim()?.take(160)?.ifBlank { null }
+        } else {
+            null
+        }
+        viewModelScope.launch {
+            repository.updateTaskStatus(taskId, newStatus, cleanReason)
                 .onSuccess {
+                    if (newStatus != TaskStatus.PENDING) {
+                        TaskAlarmScheduler.cancelTaskAlert(appContext, taskId)
+                    }
                     when (newStatus) {
                         TaskStatus.COMPLETED -> _snackbarMessage.value = s.snackTaskCompleted
-                        TaskStatus.MISSED -> _snackbarMessage.value = s.snackTaskMissed
+                        TaskStatus.MISSED -> _snackbarMessage.value = if (cleanReason != null) {
+                            s.snackTaskMissedWithReason
+                        } else {
+                            s.snackTaskMissed
+                        }
                         TaskStatus.PENDING -> _snackbarMessage.value = s.snackTaskAccepted
                         TaskStatus.REJECTED -> _snackbarMessage.value = s.snackTaskDeclined
                         else -> Unit
@@ -389,6 +510,7 @@ class SankalpViewModel(
         viewModelScope.launch {
             repository.deleteTask(taskId)
                 .onSuccess {
+                    TaskAlarmScheduler.cancelTaskAlert(appContext, taskId)
                     _snackbarMessage.value = s.snackTaskDeleted
                 }
                 .onFailure { err ->
@@ -524,6 +646,61 @@ class SankalpViewModel(
         }
     }
 
+    fun updateProfileDetails(
+        displayName: String,
+        age: Int?,
+        gender: String?,
+        photoBase64: String?,
+        profileCompleted: Boolean = true,
+        onSuccess: () -> Unit = {},
+    ) {
+        val s = currentStrings()
+        val profile = (profileState.value as? DataUiState.Success)?.data ?: return
+        val links = activePartnerLinks()
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.updateProfileDetails(
+                displayName = displayName,
+                age = age,
+                gender = gender,
+                photoBase64 = photoBase64,
+                profileCompleted = profileCompleted,
+                inviteCode = profile.inviteCode,
+                activeLinks = links,
+            ).onSuccess {
+                _snackbarMessage.value = s.snackProfileSaved
+                onSuccess()
+            }.onFailure { err ->
+                _snackbarMessage.value = err.localizedMessage
+                    ?: if (s.language == AppLanguage.ENGLISH) "Failed to save profile." else "प्रोफ़ाइल सेव नहीं हो सकी।"
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun skipProfileSetup() {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.markProfileCompleted()
+            _isBusy.value = false
+        }
+    }
+
+    fun updateThemePreferences(
+        themePreset: String,
+        darkModePref: String,
+        frostedGlassEnabled: Boolean,
+    ) {
+        if (isOfflineGuest) return
+        viewModelScope.launch {
+            repository.updateThemePreferences(
+                themePreset = themePreset,
+                darkModePref = darkModePref,
+                frostedGlassEnabled = frostedGlassEnabled,
+            )
+        }
+    }
+
     fun generateAiSuggestions() {
         val lang = currentLanguage()
         val s = stringsFor(lang)
@@ -556,6 +733,7 @@ class SankalpViewModel(
                 recentTasks = myTasks,
                 overallPercent = metrics.overallPercent,
                 categoryStats = metrics.categoryStats,
+                topMissedReasons = metrics.topMissedReasons,
                 language = lang,
             ).onSuccess { generated ->
                 repository.saveAiInsight(generated)

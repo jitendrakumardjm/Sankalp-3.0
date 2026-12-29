@@ -40,6 +40,27 @@ enum class DayFilter(val offsetDays: Int, val labelHi: String) {
     TOMORROW(1, "आने-वाला कल"),
 }
 
+enum class ReminderType(val raw: String) {
+    NOTIFICATION("NOTIFICATION"),
+    ALARM("ALARM");
+
+    companion object {
+        fun fromRaw(raw: String?): ReminderType =
+            entries.firstOrNull { it.raw == raw } ?: NOTIFICATION
+    }
+}
+
+enum class UserGender(val raw: String) {
+    MALE("MALE"),
+    FEMALE("FEMALE"),
+    OTHER("OTHER");
+
+    companion object {
+        fun fromRaw(raw: String?): UserGender? =
+            entries.firstOrNull { it.raw == raw }
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class UserProfile(
@@ -48,6 +69,10 @@ data class UserProfile(
     val displayName: String = "",
     val email: String? = null,
     val photoUrl: String? = null,
+    val photoBase64: String? = null,
+    val age: Int? = null,
+    val gender: String? = null,
+    val profileCompleted: Boolean = false,
     val inviteCode: String = "",
     val partnerUid: String? = null,
     val partnerName: String? = null,
@@ -55,9 +80,13 @@ data class UserProfile(
     val reminderHour: Int = 20,
     val reminderMinute: Int = 0,
     val reminderTimes: List<String> = emptyList(),
+    val themePreset: String? = null,
+    val darkModePref: String? = null,
+    val frostedGlassEnabled: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
+    val parsedGender: UserGender? get() = UserGender.fromRaw(gender)
     /**
      * Returns sorted, deduplicated reminder times as "HH:mm".
      * Falls back to legacy reminderHour/reminderMinute for existing profiles.
@@ -140,8 +169,10 @@ data class PartnerLink(
     val memberUids: List<String> = emptyList(),
     val userAUid: String = "",
     val userAName: String = "",
+    val userAPhotoBase64: String? = null,
     val userBUid: String = "",
     val userBName: String = "",
+    val userBPhotoBase64: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
@@ -154,6 +185,18 @@ data class PartnerLink(
     fun partnerNameFor(myUid: String): String? = when (myUid) {
         userAUid -> userBName
         userBUid -> userAName
+        else -> null
+    }
+
+    fun partnerPhotoBase64For(myUid: String): String? = when (myUid) {
+        userAUid -> userBPhotoBase64
+        userBUid -> userAPhotoBase64
+        else -> null
+    }
+
+    fun myPhotoBase64For(myUid: String): String? = when (myUid) {
+        userAUid -> userAPhotoBase64
+        userBUid -> userBPhotoBase64
         else -> null
     }
 }
@@ -172,11 +215,15 @@ data class TaskItem(
     val dateKey: String = DateKeys.today(),
     val status: String = TaskStatus.PENDING.raw,
     val targetMinutes: Long = 0L,
+    val missedReason: String? = null,
+    val reminderType: String = ReminderType.NOTIFICATION.raw,
+    val reminderTime: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
     val parsedCategory: TaskCategory get() = TaskCategory.fromRaw(category)
     val parsedStatus: TaskStatus get() = TaskStatus.fromRaw(status)
+    val parsedReminderType: ReminderType get() = ReminderType.fromRaw(reminderType)
     val minutesInt: Int get() = targetMinutes.toInt().coerceIn(0, 600)
 }
 
@@ -217,6 +264,11 @@ data class CategoryProgressStats(
     val percent: Int get() = if (total == 0) 0 else ((completed * 100f) / total).toInt().coerceIn(0, 100)
 }
 
+data class MissedReasonStat(
+    val reason: String,
+    val count: Int,
+)
+
 object DateKeys {
     private val keyFormatter: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
         SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -246,10 +298,10 @@ object DateKeys {
         return (-(days - 1)..0).map { offset -> keyForOffset(offset) }
     }
 
-    fun shortLabel(dateKey: String, languageCode: String = "hi"): String {
+    fun shortLabel(dateKey: String, languageCode: String = "en"): String {
         return try {
             val date: Date = keyFormatter.get()!!.parse(dateKey) ?: return dateKey
-            val fmt = if (languageCode == "en") shortLabelFormatterEn else shortLabelFormatterHi
+            val fmt = if (languageCode == "hi") shortLabelFormatterHi else shortLabelFormatterEn
             fmt.get()!!.format(date)
         } catch (_: Exception) {
             dateKey

@@ -482,3 +482,217 @@ test("Multi-partner hub-and-spoke keeps A and B strictly isolated from each othe
     })
   );
 });
+
+test("User profile supports optional age, gender, Base64 DP, and partner DP sync", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = pastDate();
+  const fakeBase64Dp = "data_sample_base64_avatar_string_12345";
+
+  // Create profile with profileCompleted = false
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "आदित्य वर्मा",
+      email: "aditya@example.com",
+      profileCompleted: false,
+      inviteCode: "PR0123",
+      reminderEnabled: true,
+      reminderHour: 12,
+      reminderMinute: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Valid update with age, gender, Base64 DP, profileCompleted = true
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE_UID).update({
+      displayName: "आदित्य",
+      age: 26,
+      gender: "MALE",
+      photoBase64: fakeBase64Dp,
+      profileCompleted: true,
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Reject out-of-range age and invalid gender
+  await assertFails(
+    alice.collection("users").doc(ALICE_UID).update({
+      age: 2,
+      updatedAt: pastDate(200),
+    })
+  );
+  await assertFails(
+    alice.collection("users").doc(ALICE_UID).update({
+      gender: "INVALID_OPTION",
+      updatedAt: pastDate(200),
+    })
+  );
+
+  // Reject oversized photoBase64 (> 100000 chars)
+  await assertFails(
+    alice.collection("users").doc(ALICE_UID).update({
+      photoBase64: "A".repeat(100001),
+      updatedAt: pastDate(200),
+    })
+  );
+
+  // Partner link supports syncing DP without exposing email/age/gender
+  await assertSucceeds(
+    alice.collection("partnerLinks").doc(PAIR_ID).set({
+      memberUids: [ALICE_UID, BOB_UID],
+      userAUid: ALICE_UID,
+      userAName: "आदित्य",
+      userAPhotoBase64: fakeBase64Dp,
+      userBUid: BOB_UID,
+      userBName: "रोहित",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(bob.collection("partnerLinks").doc(PAIR_ID).get());
+  await assertSucceeds(
+    bob.collection("partnerLinks").doc(PAIR_ID).update({
+      userBName: "रोहित शर्मा",
+      userBPhotoBase64: fakeBase64Dp,
+      updatedAt: pastDate(300),
+    })
+  );
+  // Bob still cannot read Alice's private /users doc (email/age/gender stay private!)
+  await assertFails(bob.collection("users").doc(ALICE_UID).get());
+});
+
+test("User theme and frosted glass preferences validate allowed values", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const now = pastDate();
+
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "आदित्य",
+      inviteCode: "THM123",
+      reminderEnabled: true,
+      reminderHour: 12,
+      reminderMinute: 0,
+      themePreset: "OCEAN_BLUE",
+      darkModePref: "DARK",
+      frostedGlassEnabled: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE_UID).update({
+      themePreset: "ROYAL_PURPLE",
+      darkModePref: "SYSTEM",
+      frostedGlassEnabled: false,
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Reject invalid palette or darkMode values
+  await assertFails(
+    alice.collection("users").doc(ALICE_UID).update({
+      themePreset: "NEON_INVALID",
+      updatedAt: pastDate(200),
+    })
+  );
+  await assertFails(
+    alice.collection("users").doc(ALICE_UID).update({
+      darkModePref: "SEPIA",
+      updatedAt: pastDate(200),
+    })
+  );
+});
+
+test("TaskItem missedReason validates max length and supports clearing", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const now = pastDate();
+
+  await assertSucceeds(
+    alice.collection("tasks").doc("task_missed_1").set({
+      ownerUid: ALICE_UID,
+      createdByUid: ALICE_UID,
+      createdByName: "Alice",
+      viewerUids: [ALICE_UID],
+      title: "Evening Study",
+      category: "STUDY",
+      dateKey: "2026-12-29",
+      status: "MISSED",
+      targetMinutes: 45,
+      missedReason: "Tired / Low Energy",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Clearing missedReason when restoring to PENDING succeeds
+  await assertSucceeds(
+    alice.collection("tasks").doc("task_missed_1").update({
+      status: "PENDING",
+      missedReason: null,
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Oversized missedReason (> 160 chars) is rejected
+  await assertFails(
+    alice.collection("tasks").doc("task_missed_1").update({
+      status: "MISSED",
+      missedReason: "X".repeat(161),
+      updatedAt: pastDate(200),
+    })
+  );
+});
+
+test("TaskItem reminderType and reminderTime validate allowed values", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const now = pastDate();
+
+  await assertSucceeds(
+    alice.collection("tasks").doc("task_alarm_1").set({
+      ownerUid: ALICE_UID,
+      createdByUid: ALICE_UID,
+      createdByName: "Alice",
+      viewerUids: [ALICE_UID],
+      title: "Morning Workout",
+      category: "WORKOUT",
+      dateKey: "2026-12-30",
+      status: "PENDING",
+      targetMinutes: 45,
+      reminderType: "ALARM",
+      reminderTime: "06:30",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Switch from ALARM to NOTIFICATION and clear reminderTime
+  await assertSucceeds(
+    alice.collection("tasks").doc("task_alarm_1").update({
+      reminderType: "NOTIFICATION",
+      reminderTime: null,
+      updatedAt: pastDate(400),
+    })
+  );
+
+  // Invalid reminderType rejected
+  await assertFails(
+    alice.collection("tasks").doc("task_alarm_1").update({
+      reminderType: "SIREN",
+      updatedAt: pastDate(200),
+    })
+  );
+
+  // Invalid reminderTime format rejected
+  await assertFails(
+    alice.collection("tasks").doc("task_alarm_1").update({
+      reminderTime: "99:12",
+      updatedAt: pastDate(200),
+    })
+  );
+});
+

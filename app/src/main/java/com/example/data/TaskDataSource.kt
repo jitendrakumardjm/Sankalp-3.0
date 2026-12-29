@@ -24,6 +24,19 @@ interface TaskDataSource {
         targetMinutes: Int,
         myName: String,
         partnerUids: List<String>,
+        reminderType: ReminderType = ReminderType.NOTIFICATION,
+        reminderTime: String? = null,
+    ): Result<Unit>
+
+    suspend fun updateTask(
+        taskId: String,
+        title: String,
+        notes: String,
+        category: TaskCategory,
+        dateKey: String,
+        targetMinutes: Int,
+        reminderType: ReminderType = ReminderType.NOTIFICATION,
+        reminderTime: String? = null,
     ): Result<Unit>
 
     suspend fun sendTaskToPartner(
@@ -36,7 +49,7 @@ interface TaskDataSource {
         targetMinutes: Int,
     ): Result<Unit>
 
-    suspend fun updateTaskStatus(taskId: String, status: TaskStatus): Result<Unit>
+    suspend fun updateTaskStatus(taskId: String, status: TaskStatus, missedReason: String? = null): Result<Unit>
     suspend fun deleteTask(taskId: String): Result<Unit>
 
     suspend fun linkPartnerByCode(
@@ -62,6 +75,31 @@ interface TaskDataSource {
         name: String,
         inviteCode: String,
         activeLinks: List<PartnerLink>,
+    ): Result<Unit>
+
+    suspend fun updateProfileDetails(
+        displayName: String,
+        age: Int?,
+        gender: String?,
+        photoBase64: String?,
+        profileCompleted: Boolean,
+        inviteCode: String,
+        activeLinks: List<PartnerLink>,
+    ): Result<Unit>
+
+    suspend fun markProfileCompleted(): Result<Unit>
+
+    suspend fun syncMyProfileToPartnerLinks(
+        myUid: String,
+        displayName: String,
+        photoBase64: String?,
+        activeLinks: List<PartnerLink>,
+    )
+
+    suspend fun updateThemePreferences(
+        themePreset: String,
+        darkModePref: String,
+        frostedGlassEnabled: Boolean,
     ): Result<Unit>
 
     suspend fun saveAiInsight(insight: GeneratedAiInsight): Result<Unit>

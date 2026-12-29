@@ -39,4 +39,5 @@
     <string name="cd_login_hero">संकल्प दैनिक टास्क ट्रैकर इलस्ट्रेशन</string>
     <string name="cd_partner_sync">पार्टनर सिंक इलस्ट्रेशन</string>
     <string name="cd_app_logo">संकल्प ऐप लोगो</string>
+<string name="default_web_client_id">placeholder_web_client_id</string>
 </resources>

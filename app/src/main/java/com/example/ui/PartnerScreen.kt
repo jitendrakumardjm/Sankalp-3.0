@@ -92,6 +92,7 @@ fun PartnerScreen(
     tasksState: DataUiState<List<TaskItem>>,
     selectedDay: DayFilter,
     isBusy: Boolean,
+    isOfflineGuest: Boolean = false,
     onSelectDay: (DayFilter) -> Unit,
     onLinkPartner: (String) -> Unit,
     onRotateInviteCode: () -> Unit,
@@ -219,6 +220,47 @@ fun PartnerScreen(
                             .clip(RoundedCornerShape(24.dp)),
                     )
                 }
+            }
+
+            if (isOfflineGuest) {
+                item(key = "guest_partner_notice") {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("guest_partner_notice_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = s.guestPartnerNoticeTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            Text(
+                                text = s.guestPartnerNoticeSubtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                return@LazyColumn
             }
 
             item(key = "invite_code_card") {

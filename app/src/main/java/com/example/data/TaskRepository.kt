@@ -2,10 +2,12 @@ package com.example.data
 
 import android.content.Context
 import com.example.R
+import com.example.firebase.FirebaseSafety
 import com.example.firebase.OperationType
 import com.example.firebase.handleFirestoreError
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -25,17 +27,46 @@ private const val INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const val MAX_LINKED_PARTNERS = 9
 const val MAX_TASK_VIEWERS = 10
 
-class TaskRepository(private val db: FirebaseFirestore) {
+class TaskRepository(
+    private val db: FirebaseFirestore,
+    private val authProvider: () -> FirebaseAuth? = {
+        try {
+            Firebase.auth
+        } catch (_: Throwable) {
+            null
+        }
+    },
+) : TaskDataSource {
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
+        db = FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        ),
+        authProvider = { FirebaseSafety.safeAuth(context) },
     )
 
-    private val auth = Firebase.auth
+    companion object {
+        fun createSafe(context: Context): TaskRepository? {
+            val db = FirebaseSafety.safeFirestore(context) ?: return null
+            return TaskRepository(
+                db = db,
+                authProvider = { FirebaseSafety.safeAuth(context) },
+            )
+        }
+    }
+
+    override val isOfflineGuest: Boolean = false
+
+    private val auth: FirebaseAuth
+        get() = authProvider() ?: throw IllegalStateException("लॉग इन आवश्यक है।")
+
+    private fun currentUidOrNull(): String? = try {
+        authProvider()?.currentUser?.uid
+    } catch (_: Throwable) {
+        null
+    }
 
     private fun requireUserId(): String =
-        auth.currentUser?.uid
+        currentUidOrNull()
             ?: throw IllegalStateException("लॉग इन आवश्यक है।")
 
     private fun generateRandomCode(): String {
@@ -55,14 +86,14 @@ class TaskRepository(private val db: FirebaseFirestore) {
             .firstOrNull()
         if (firestoreError == null && error is CancellationException) throw error
         val exceptionToLog = firestoreError ?: (error as? Exception)
-        if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+        if (exceptionToLog != null && currentUidOrNull() == uid) {
             handleFirestoreError(exceptionToLog, operationType, path)
         }
         throw error
     }
 
-    suspend fun ensureUserProfile(): Result<UserProfile> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("लॉग इन आवश्यक है।"))
+    override suspend fun ensureUserProfile(): Result<UserProfile> {
+        val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("लॉग इन आवश्यक है।"))
         val path = "users/$uid"
         return try {
             val userRef = db.collection("users").document(uid)
@@ -143,7 +174,7 @@ class TaskRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    fun observeUserProfile(uid: String): Flow<UserProfile?> = flow {
+    override fun observeUserProfile(uid: String): Flow<UserProfile?> = flow {
         if (uid.isBlank()) return@flow
         val path = "users/$uid"
         emitAll(
@@ -156,7 +187,7 @@ class TaskRepository(private val db: FirebaseFirestore) {
         )
     }
 
-    fun observePartnerLinks(uid: String): Flow<List<PartnerLink>> = flow {
+    override fun observePartnerLinks(uid: String): Flow<List<PartnerLink>> = flow {
         if (uid.isBlank()) return@flow
         val path = "partnerLinks"
         emitAll(
@@ -170,7 +201,7 @@ class TaskRepository(private val db: FirebaseFirestore) {
         )
     }
 
-    fun observeVisibleTasks(uid: String): Flow<List<TaskItem>> = flow {
+    override fun observeVisibleTasks(uid: String): Flow<List<TaskItem>> = flow {
         if (uid.isBlank()) return@flow
         val path = "tasks"
         emitAll(
@@ -184,7 +215,7 @@ class TaskRepository(private val db: FirebaseFirestore) {
         )
     }
 
-    fun observeAiInsight(uid: String): Flow<AiInsight?> = flow {
+    override fun observeAiInsight(uid: String): Flow<AiInsight?> = flow {
         if (uid.isBlank()) return@flow
         val path = "aiInsights/$uid"
         emitAll(
@@ -197,7 +228,7 @@ class TaskRepository(private val db: FirebaseFirestore) {
         )
     }
 
-    suspend fun addSelfTask(
+    override suspend fun addSelfTask(
         title: String,
         notes: String,
         category: TaskCategory,
@@ -245,7 +276,7 @@ class TaskRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun sendTaskToPartner(
+    override suspend fun sendTaskToPartner(
         partnerUid: String,
         myName: String,
         title: String,
@@ -296,7 +327,7 @@ class TaskRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun updateTaskStatus(taskId: String, status: TaskStatus): Result<Unit> {
+    override suspend fun updateTaskStatus(taskId: String, status: TaskStatus): Result<Unit> {
         if (taskId.isBlank()) return Result.failure(IllegalArgumentException("अमान्य टास्क ID।"))
         val path = "tasks/$taskId"
         return try {
@@ -318,7 +349,7 @@ class TaskRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun deleteTask(taskId: String): Result<Unit> {
+    override suspend fun deleteTask(taskId: String): Result<Unit> {
         if (taskId.isBlank()) return Result.failure(IllegalArgumentException("अमान्य टास्क ID।"))
         val path = "tasks/$taskId"
         return try {
@@ -333,7 +364,7 @@ class TaskRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun linkPartnerByCode(
+    override suspend fun linkPartnerByCode(
         rawCode: String,
         myName: String,
         existingPartnerUids: List<String>,
@@ -416,8 +447,8 @@ class TaskRepository(private val db: FirebaseFirestore) {
      * Generates a brand-new unique 6-char invite code so the user can share different codes
      * with different partners without breaking existing partnerLinks (which are keyed by UID).
      */
-    suspend fun regenerateInviteCode(oldCode: String, displayName: String): Result<String> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("लॉग इन आवश्यक है।"))
+    override suspend fun regenerateInviteCode(oldCode: String, displayName: String): Result<String> {
+        val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("लॉग इन आवश्यक है।"))
         val cleanName = displayName.trim().ifBlank { "संकल्प यूज़र" }.take(80)
         val path = "users/$uid"
         return try {
@@ -461,7 +492,7 @@ class TaskRepository(private val db: FirebaseFirestore) {
      * Keeps viewerUids of the user's OWN self-created tasks in sync with all linked partners.
      * Tasks sent BY a partner (createdByUid != myUid) are never exposed to other partners.
      */
-    suspend fun syncMySelfTasksWithPartners(myUid: String, partnerUids: List<String>) {
+    override suspend fun syncMySelfTasksWithPartners(myUid: String, partnerUids: List<String>) {
         val targetViewers = (listOf(myUid) + partnerUids.filter { it.isNotBlank() && it != myUid })
             .distinct()
             .take(MAX_TASK_VIEWERS)
@@ -499,7 +530,7 @@ class TaskRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun unlinkPartner(
+    override suspend fun unlinkPartner(
         pairId: String,
         partnerUid: String?,
         remainingPartnerUids: List<String>,
@@ -538,11 +569,11 @@ class TaskRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun updateReminderSettings(
+    override suspend fun updateReminderSettings(
         enabled: Boolean,
         times: List<String>,
     ): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("लॉग इन आवश्यक है।"))
+        val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("लॉग इन आवश्यक है।"))
         val path = "users/$uid"
         val cleanTimes = times
             .mapNotNull { ReminderTimeHelper.normalize(it) }
@@ -571,10 +602,10 @@ class TaskRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun updateDisplayName(name: String, inviteCode: String, activeLinks: List<PartnerLink>): Result<Unit> {
+    override suspend fun updateDisplayName(name: String, inviteCode: String, activeLinks: List<PartnerLink>): Result<Unit> {
         val cleanName = name.trim().take(80)
         if (cleanName.isEmpty()) return Result.failure(IllegalArgumentException("नाम खाली नहीं हो सकता।"))
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("लॉग इन आवश्यक है।"))
+        val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("लॉग इन आवश्यक है।"))
         val path = "users/$uid"
         return try {
             val batch = db.batch()
@@ -613,8 +644,8 @@ class TaskRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun saveAiInsight(insight: GeneratedAiInsight): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("लॉग इन आवश्यक है।"))
+    override suspend fun saveAiInsight(insight: GeneratedAiInsight): Result<Unit> {
+        val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("लॉग इन आवश्यक है।"))
         val path = "aiInsights/$uid"
         return try {
             val docRef = db.collection("aiInsights").document(uid)

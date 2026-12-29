@@ -717,6 +717,8 @@ fun SettingsProfileSheet(
     profile: UserProfile?,
     currentLanguage: AppLanguage,
     onLanguageChange: (AppLanguage) -> Unit,
+    isOfflineGuest: Boolean = false,
+    canExitToSignIn: Boolean = true,
     onDismiss: () -> Unit,
     onUpdateName: (String) -> Unit,
     onUpdateReminder: (enabled: Boolean, times: List<String>) -> Unit,
@@ -1130,25 +1132,31 @@ fun SettingsProfileSheet(
                 }
             }
 
-            HorizontalDivider()
+            if (canExitToSignIn) {
+                HorizontalDivider()
 
-            TextButton(
-                onClick = {
-                    onDismiss()
-                    onSignOut()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("sign_out_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Logout,
-                    contentDescription = null,
-                    tint = MissedRed,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(s.signOutBtn, color = MissedRed, fontWeight = FontWeight.SemiBold)
+                TextButton(
+                    onClick = {
+                        onDismiss()
+                        onSignOut()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("sign_out_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Logout,
+                        contentDescription = null,
+                        tint = if (isOfflineGuest) MaterialTheme.colorScheme.primary else MissedRed,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (isOfflineGuest) s.guestExitToSignInBtn else s.signOutBtn,
+                        color = if (isOfflineGuest) MaterialTheme.colorScheme.primary else MissedRed,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
     }

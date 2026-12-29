@@ -64,6 +64,7 @@ fun ProgressScreen(
     metrics: DashboardMetrics,
     aiInsightState: DataUiState<AiInsight?>,
     aiActionState: AiUiState,
+    isOfflineGuest: Boolean = false,
     onGenerateAi: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -224,6 +225,7 @@ fun ProgressScreen(
                 AiCoachCard(
                     insightState = aiInsightState,
                     actionState = aiActionState,
+                    isOfflineGuest = isOfflineGuest,
                     onGenerate = onGenerateAi,
                 )
             }
@@ -370,6 +372,7 @@ private fun CategoryStatRow(stat: CategoryProgressStats) {
 private fun AiCoachCard(
     insightState: DataUiState<AiInsight?>,
     actionState: AiUiState,
+    isOfflineGuest: Boolean,
     onGenerate: () -> Unit,
 ) {
     val s = appStrings()
@@ -489,35 +492,59 @@ private fun AiCoachCard(
                 )
             }
 
-            Button(
-                onClick = onGenerate,
-                enabled = !isGenerating,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.secondary,
-                    contentColor = MaterialTheme.colorScheme.onSecondary,
-                ),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("generate_ai_suggestions_button"),
-            ) {
-                if (isGenerating) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = MaterialTheme.colorScheme.onSecondary,
-                        strokeWidth = 2.dp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(s.aiLoading)
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.TrendingUp,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (insight == null) s.aiGenerateBtn else s.aiRefreshBtn)
+            if (isOfflineGuest) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = s.guestAiNoticeTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = s.guestAiNoticeSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                Button(
+                    onClick = onGenerate,
+                    enabled = !isGenerating,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        contentColor = MaterialTheme.colorScheme.onSecondary,
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("generate_ai_suggestions_button"),
+                ) {
+                    if (isGenerating) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = MaterialTheme.colorScheme.onSecondary,
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(s.aiLoading)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.TrendingUp,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (insight == null) s.aiGenerateBtn else s.aiRefreshBtn)
+                    }
                 }
             }
         }

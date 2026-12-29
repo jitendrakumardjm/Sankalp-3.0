@@ -238,9 +238,9 @@ class AiCoachRepository {
             Result.failure(IllegalStateException("AI सुझाव तैयार करने में अधिक समय लगा। कृपया पुनः प्रयास करें।"))
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "AI suggestion generation failed", e)
-            Result.failure(e)
+        } catch (t: Throwable) {
+            Log.e(TAG, "AI suggestion generation failed", t)
+            Result.failure(t)
         }
     }
 

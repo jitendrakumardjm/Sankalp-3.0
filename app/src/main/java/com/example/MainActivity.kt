@@ -72,10 +72,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.attemptAutoSignIn
+import com.example.auth.safeCreateCredentialManager
 import com.example.auth.signOutUser
 import com.example.data.DateKeys
+import com.example.data.GUEST_USER_ID
+import com.example.data.GuestModePreferences
+import com.example.data.LocalGuestRepository
 import com.example.data.TaskCategory
+import com.example.data.TaskDataSource
 import com.example.data.TaskRepository
+import com.example.firebase.FirebaseSafety
 import com.example.firebase.configureAppCheck
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
@@ -94,9 +100,7 @@ import com.example.ui.TasksScreen
 import com.example.ui.theme.SankalpTheme
 import com.example.viewmodel.DataUiState
 import com.example.viewmodel.SankalpViewModel
-import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 
 enum class AppTab(
@@ -143,29 +147,70 @@ class MainActivity : ComponentActivity() {
 private fun SankalpRoot() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) { safeCreateCredentialManager(context) }
+
+    val firebaseReady = remember(context) { FirebaseSafety.isCloudAuthReady(context) }
+    val safeAuth = remember(context, firebaseReady) {
+        if (firebaseReady) FirebaseSafety.safeAuth(context) else null
+    }
 
     var currentLanguage by remember { mutableStateOf(LanguagePreferences.load(context)) }
     val strings = remember(currentLanguage) { stringsFor(currentLanguage) }
 
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var currentUser by remember(safeAuth) {
+        mutableStateOf(
+            try {
+                safeAuth?.currentUser
+            } catch (_: Throwable) {
+                null
+            }
+        )
+    }
+    // Automatically run in Local Guest Mode when Firebase / google-services.json is unavailable.
+    var isGuestMode by remember(firebaseReady) {
+        mutableStateOf(!firebaseReady || GuestModePreferences.isEnabled(context))
+    }
     var checkedAutoSignIn by remember { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    DisposableEffect(safeAuth) {
+        if (safeAuth == null) {
+            onDispose {}
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                currentUser = try {
+                    auth.currentUser
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            try {
+                safeAuth.addAuthStateListener(listener)
+            } catch (_: Throwable) {
+                // Safe no-op
+            }
+            onDispose {
+                try {
+                    safeAuth.removeAuthStateListener(listener)
+                } catch (_: Throwable) {
+                    // Safe no-op
+                }
+            }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
-    LaunchedEffect(Unit) {
-        if (!checkedAutoSignIn && currentUser == null) {
+    LaunchedEffect(safeAuth, isGuestMode) {
+        if (safeAuth != null && !isGuestMode && !checkedAutoSignIn && currentUser == null) {
             checkedAutoSignIn = true
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
-                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                onAuthSuccess = {
+                    currentUser = try {
+                        safeAuth.currentUser
+                    } catch (_: Throwable) {
+                        null
+                    }
+                },
                 onUnauthenticated = {},
                 scope = scope,
             )
@@ -180,20 +225,55 @@ private fun SankalpRoot() {
     }
 
     CompositionLocalProvider(LocalAppStrings provides strings) {
-        if (currentUser == null) {
-            AuthScreen(
-                currentLanguage = currentLanguage,
-                onLanguageChange = onChangeLanguage,
-                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
-            )
-        } else {
-            val uid = currentUser!!.uid
-            key(uid) {
-                SankalpMainShell(
-                    userId = uid,
+        when {
+            currentUser != null && firebaseReady -> {
+                val uid = currentUser!!.uid
+                key("cloud_$uid") {
+                    SankalpMainShell(
+                        userId = uid,
+                        isOfflineGuest = false,
+                        canExitToSignIn = true,
+                        currentLanguage = currentLanguage,
+                        onLanguageChange = onChangeLanguage,
+                        credentialManager = credentialManager,
+                        onExitGuestMode = {},
+                    )
+                }
+            }
+
+            isGuestMode || !firebaseReady -> {
+                key("guest_$GUEST_USER_ID") {
+                    SankalpMainShell(
+                        userId = GUEST_USER_ID,
+                        isOfflineGuest = true,
+                        canExitToSignIn = firebaseReady,
+                        currentLanguage = currentLanguage,
+                        onLanguageChange = onChangeLanguage,
+                        credentialManager = credentialManager,
+                        onExitGuestMode = {
+                            GuestModePreferences.setEnabled(context, false)
+                            isGuestMode = false
+                        },
+                    )
+                }
+            }
+
+            else -> {
+                AuthScreen(
                     currentLanguage = currentLanguage,
                     onLanguageChange = onChangeLanguage,
-                    credentialManager = credentialManager,
+                    cloudAuthReady = firebaseReady,
+                    onAuthSuccess = {
+                        currentUser = try {
+                            safeAuth?.currentUser
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    },
+                    onContinueGuest = {
+                        GuestModePreferences.setEnabled(context, true)
+                        isGuestMode = true
+                    },
                 )
             }
         }
@@ -204,9 +284,12 @@ private fun SankalpRoot() {
 @Composable
 private fun SankalpMainShell(
     userId: String,
+    isOfflineGuest: Boolean,
+    canExitToSignIn: Boolean,
     currentLanguage: AppLanguage,
     onLanguageChange: (AppLanguage) -> Unit,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
+    onExitGuestMode: () -> Unit,
 ) {
     val s = appStrings()
     val context = LocalContext.current
@@ -214,13 +297,18 @@ private fun SankalpMainShell(
     val scope = rememberCoroutineScope()
 
     val vm: SankalpViewModel = viewModel(
-        key = userId,
+        key = "${if (isOfflineGuest) "guest" else "cloud"}_$userId",
         factory = viewModelFactory {
             initializer {
+                val repo: TaskDataSource = if (isOfflineGuest) {
+                    LocalGuestRepository(appContext)
+                } else {
+                    TaskRepository.createSafe(appContext) ?: LocalGuestRepository(appContext)
+                }
                 SankalpViewModel(
                     appContext = appContext,
                     userId = userId,
-                    repository = TaskRepository(appContext),
+                    repository = repo,
                 )
             }
         },
@@ -294,16 +382,23 @@ private fun SankalpMainShell(
                     snackbarHostState.showSnackbar(stringsFor(lang).snackLanguageChanged)
                 }
             },
+            isOfflineGuest = vm.isOfflineGuest,
+            canExitToSignIn = canExitToSignIn,
             onDismiss = { showSettingsSheet = false },
             onUpdateName = { vm.updateDisplayName(it) },
             onUpdateReminder = { enabled, times ->
                 vm.updateReminderSettings(enabled, times)
             },
             onSignOut = {
-                signOutUser(
-                    credentialManager = credentialManager,
-                    scope = scope,
-                )
+                if (vm.isOfflineGuest) {
+                    onExitGuestMode()
+                } else {
+                    signOutUser(
+                        context = appContext,
+                        credentialManager = credentialManager,
+                        scope = scope,
+                    )
+                }
             },
         )
     }
@@ -496,6 +591,7 @@ private fun SankalpMainShell(
                         metrics = metrics,
                         aiInsightState = aiInsightState,
                         aiActionState = aiActionState,
+                        isOfflineGuest = vm.isOfflineGuest,
                         onGenerateAi = vm::generateAiSuggestions,
                         modifier = contentModifier,
                     )
@@ -507,6 +603,7 @@ private fun SankalpMainShell(
                         tasksState = tasksState,
                         selectedDay = partnerSelectedDay,
                         isBusy = isBusy,
+                        isOfflineGuest = vm.isOfflineGuest,
                         onSelectDay = vm::selectPartnerDay,
                         onLinkPartner = vm::linkPartner,
                         onRotateInviteCode = vm::regenerateInviteCode,

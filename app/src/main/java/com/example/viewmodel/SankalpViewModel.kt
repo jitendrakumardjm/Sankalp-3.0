@@ -11,8 +11,8 @@ import com.example.data.DateKeys
 import com.example.data.DayFilter
 import com.example.data.PartnerLink
 import com.example.data.TaskCategory
+import com.example.data.TaskDataSource
 import com.example.data.TaskItem
-import com.example.data.TaskRepository
 import com.example.data.TaskStatus
 import com.example.data.UserProfile
 import com.example.i18n.AppLanguage
@@ -57,9 +57,11 @@ data class DashboardMetrics(
 class SankalpViewModel(
     private val appContext: Context,
     private val userId: String,
-    private val repository: TaskRepository,
+    private val repository: TaskDataSource,
     private val aiCoachRepository: AiCoachRepository = AiCoachRepository(),
 ) : ViewModel() {
+
+    val isOfflineGuest: Boolean = repository.isOfflineGuest
 
     private val _selectedDay = MutableStateFlow(DayFilter.TODAY)
     val selectedDay: StateFlow<DayFilter> = _selectedDay.asStateFlow()
@@ -210,15 +212,17 @@ class SankalpViewModel(
                 )
             }
         }
-        // Auto-sync own self-tasks whenever linked partners change (e.g. partner enters my code).
-        viewModelScope.launch {
-            partnerLinksState.collect { linksUi ->
-                val links = (linksUi as? DataUiState.Success)?.data ?: return@collect
-                val partnerUids = links.mapNotNull { it.partnerUidFor(userId) }.distinct()
-                val partnerSet = partnerUids.toSet()
-                if (lastSyncedPartnerUids != partnerSet) {
-                    lastSyncedPartnerUids = partnerSet
-                    repository.syncMySelfTasksWithPartners(userId, partnerUids)
+        // Auto-sync own self-tasks whenever linked partners change (cloud mode only).
+        if (!isOfflineGuest) {
+            viewModelScope.launch {
+                partnerLinksState.collect { linksUi ->
+                    val links = (linksUi as? DataUiState.Success)?.data ?: return@collect
+                    val partnerUids = links.mapNotNull { it.partnerUidFor(userId) }.distinct()
+                    val partnerSet = partnerUids.toSet()
+                    if (lastSyncedPartnerUids != partnerSet) {
+                        lastSyncedPartnerUids = partnerSet
+                        repository.syncMySelfTasksWithPartners(userId, partnerUids)
+                    }
                 }
             }
         }
@@ -523,6 +527,10 @@ class SankalpViewModel(
     fun generateAiSuggestions() {
         val lang = currentLanguage()
         val s = stringsFor(lang)
+        if (isOfflineGuest) {
+            _aiActionState.value = AiUiState.Error(s.guestCloudOnlyError)
+            return
+        }
         val tasksState = allTasksState.value
         val myTasks = if (tasksState is DataUiState.Success) {
             val keys = DateKeys.lastNDays(21).toSet()

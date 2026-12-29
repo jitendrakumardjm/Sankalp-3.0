@@ -1,0 +1,110 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated user profile with invite code, partner link state, and reminder settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Display name shown to self and linked partner." },
+        "email": { "type": "string", "description": "User email address (private to owner)." },
+        "photoUrl": { "type": "string", "description": "Optional profile image URL." },
+        "inviteCode": { "type": "string", "description": "Unique 6-character uppercase alphanumeric invite code." },
+        "partnerUid": { "type": "string", "description": "Optional linked partner UID." },
+        "partnerName": { "type": "string", "description": "Optional linked partner display name." },
+        "reminderEnabled": { "type": "boolean", "description": "Whether automatic incomplete task reminders are enabled." },
+        "reminderHour": { "type": "integer", "description": "Hour of day (0-23) for primary daily reminder (legacy fallback)." },
+        "reminderMinute": { "type": "integer", "description": "Minute of hour (0-59) for primary daily reminder (legacy fallback)." },
+        "reminderTimes": { "type": "array", "description": "Optional list of up to 12 daily reminder times formatted as HH:mm (24-hour)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "inviteCode", "reminderEnabled", "reminderHour", "reminderMinute", "createdAt", "updatedAt"]
+    },
+    "InviteCode": {
+      "title": "InviteCode",
+      "description": "Public lookup record mapping a unique 6-character invite code to its owner UID and display name.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "description": "6-character uppercase alphanumeric invite code." },
+        "ownerUid": { "type": "string", "description": "UID of the user who owns this invite code." },
+        "ownerName": { "type": "string", "description": "Public display name shown when linking." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["code", "ownerUid", "ownerName", "createdAt"]
+    },
+    "PartnerLink": {
+      "title": "PartnerLink",
+      "description": "Symmetric link document connecting exactly two synced partners.",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array", "description": "Sorted two-element list of linked user UIDs." },
+        "userAUid": { "type": "string", "description": "Lexicographically smaller UID in the pair." },
+        "userAName": { "type": "string", "description": "Display name of user A." },
+        "userBUid": { "type": "string", "description": "Lexicographically larger UID in the pair." },
+        "userBName": { "type": "string", "description": "Display name of user B." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["memberUids", "userAUid", "userAName", "userBUid", "userBName", "createdAt", "updatedAt"]
+    },
+    "TaskItem": {
+      "title": "TaskItem",
+      "description": "Daily task item belonging to an owner, optionally shared with a linked partner and supporting partner-sent approval workflow.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "description": "UID of the user whose task list owns this item." },
+        "createdByUid": { "type": "string", "description": "UID of the user who created or sent this task." },
+        "createdByName": { "type": "string", "description": "Display name of creator/sender." },
+        "viewerUids": { "type": "array", "description": "Denormalized array of 1 to 10 UIDs (owner plus verified linked partners only) allowed to view this task." },
+        "title": { "type": "string", "description": "Short task title." },
+        "notes": { "type": "string", "description": "Optional notes or instructions." },
+        "category": { "type": "string", "enum": ["GENERAL", "WORKOUT", "STUDY"], "description": "Task category." },
+        "dateKey": { "type": "string", "description": "ISO local date yyyy-MM-dd." },
+        "status": { "type": "string", "enum": ["PENDING", "COMPLETED", "MISSED", "PENDING_APPROVAL", "REJECTED"], "description": "Task status." },
+        "targetMinutes": { "type": "integer", "description": "Optional target duration in minutes (0-600)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["ownerUid", "createdByUid", "createdByName", "viewerUids", "title", "category", "dateKey", "status", "targetMinutes", "createdAt", "updatedAt"]
+    },
+    "AiInsight": {
+      "title": "AiInsight",
+      "description": "Latest AI-generated smart suggestions summary for a user based on recent task completion history.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "summary": { "type": "string", "description": "Short personalized summary in Hindi." },
+        "easyTasks": { "type": "array", "description": "List of tasks/areas going smoothly." },
+        "needsWork": { "type": "array", "description": "List of tasks/areas needing attention." },
+        "tips": { "type": "array", "description": "Actionable improvement tips in Hindi." },
+        "completionRate": { "type": "integer", "description": "Snapshot completion rate percentage (0-100)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "summary", "easyTasks", "needsWork", "tips", "completionRate", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile and reminder configuration."
+    },
+    "/inviteCodes/{code}": {
+      "schema": { "$ref": "#/entities/InviteCode" },
+      "description": "Exact-code lookup table mapping 6-char invite codes to owner UID and display name."
+    },
+    "/partnerLinks/{pairId}": {
+      "schema": { "$ref": "#/entities/PartnerLink" },
+      "description": "Symmetric link document between two partners."
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/TaskItem" },
+      "description": "Daily, workout, and study tasks synced between owner and linked partner."
+    },
+    "/aiInsights/{userId}": {
+      "schema": { "$ref": "#/entities/AiInsight" },
+      "description": "Latest AI smart suggestions persisted per user."
+    }
+  }
+}

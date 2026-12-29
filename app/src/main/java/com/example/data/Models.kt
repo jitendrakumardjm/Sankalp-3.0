@@ -1,0 +1,270 @@
+package com.example.data
+
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+enum class TaskCategory(val raw: String, val labelHi: String) {
+    GENERAL("GENERAL", "सामान्य"),
+    WORKOUT("WORKOUT", "वर्कआउट"),
+    STUDY("STUDY", "स्टडी");
+
+    companion object {
+        fun fromRaw(raw: String?): TaskCategory =
+            entries.firstOrNull { it.name == raw } ?: GENERAL
+    }
+}
+
+enum class TaskStatus(val raw: String, val labelHi: String) {
+    PENDING("PENDING", "बाकी"),
+    COMPLETED("COMPLETED", "पूरा हुआ"),
+    MISSED("MISSED", "छूट गया"),
+    PENDING_APPROVAL("PENDING_APPROVAL", "स्वीकृति बाकी"),
+    REJECTED("REJECTED", "अस्वीकृत");
+
+    companion object {
+        fun fromRaw(raw: String?): TaskStatus =
+            entries.firstOrNull { it.name == raw } ?: PENDING
+    }
+}
+
+enum class DayFilter(val offsetDays: Int, val labelHi: String) {
+    YESTERDAY(-1, "पिछला कल"),
+    TODAY(0, "आज"),
+    TOMORROW(1, "आने-वाला कल"),
+}
+
+@Keep
+@IgnoreExtraProperties
+data class UserProfile(
+    @DocumentId val docId: String = "",
+    val userId: String = "",
+    val displayName: String = "",
+    val email: String? = null,
+    val photoUrl: String? = null,
+    val inviteCode: String = "",
+    val partnerUid: String? = null,
+    val partnerName: String? = null,
+    val reminderEnabled: Boolean = true,
+    val reminderHour: Int = 20,
+    val reminderMinute: Int = 0,
+    val reminderTimes: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+) {
+    /**
+     * Returns sorted, deduplicated reminder times as "HH:mm".
+     * Falls back to legacy reminderHour/reminderMinute for existing profiles.
+     */
+    fun effectiveReminderTimes(): List<String> {
+        val parsed = reminderTimes
+            .mapNotNull { ReminderTimeHelper.normalize(it) }
+            .distinct()
+            .sorted()
+        return if (parsed.isNotEmpty()) {
+            parsed
+        } else {
+            listOf(ReminderTimeHelper.formatKey(reminderHour, reminderMinute))
+        }
+    }
+}
+
+object ReminderTimeHelper {
+    const val MAX_REMINDERS = 12
+    private val keyRegex = Regex("^([01]\\d|2[0-3]):([0-5]\\d)$")
+
+    fun formatKey(hour: Int, minute: Int): String =
+        String.format(Locale.US, "%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+
+    fun parse(raw: String): Pair<Int, Int>? {
+        val match = keyRegex.matchEntire(raw.trim()) ?: return null
+        val h = match.groupValues[1].toIntOrNull() ?: return null
+        val m = match.groupValues[2].toIntOrNull() ?: return null
+        return h to m
+    }
+
+    fun normalize(raw: String): String? {
+        val (h, m) = parse(raw) ?: return null
+        return formatKey(h, m)
+    }
+
+    fun formatDisplay(raw: String, isEnglish: Boolean): String {
+        val (h, m) = parse(raw) ?: return raw
+        return formatDisplay(h, m, isEnglish)
+    }
+
+    fun formatDisplay(hour: Int, minute: Int, isEnglish: Boolean): String {
+        val h24 = hour.coerceIn(0, 23)
+        val min = minute.coerceIn(0, 59)
+        val h12 = when {
+            h24 == 0 -> 12
+            h24 > 12 -> h24 - 12
+            else -> h24
+        }
+        val minStr = String.format(Locale.US, "%02d", min)
+        return if (isEnglish) {
+            val suffix = if (h24 < 12) "AM" else "PM"
+            "$h12:$minStr $suffix"
+        } else {
+            val period = when (h24) {
+                in 4..11 -> "सुबह"
+                in 12..15 -> "दोपहर"
+                in 16..19 -> "शाम"
+                else -> "रात"
+            }
+            "$period $h12:$minStr"
+        }
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class InviteCodeDoc(
+    @DocumentId val docId: String = "",
+    val code: String = "",
+    val ownerUid: String = "",
+    val ownerName: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class PartnerLink(
+    @DocumentId val id: String = "",
+    val memberUids: List<String> = emptyList(),
+    val userAUid: String = "",
+    val userAName: String = "",
+    val userBUid: String = "",
+    val userBName: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+) {
+    fun partnerUidFor(myUid: String): String? = when (myUid) {
+        userAUid -> userBUid
+        userBUid -> userAUid
+        else -> null
+    }
+
+    fun partnerNameFor(myUid: String): String? = when (myUid) {
+        userAUid -> userBName
+        userBUid -> userAName
+        else -> null
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class TaskItem(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val createdByUid: String = "",
+    val createdByName: String = "",
+    val viewerUids: List<String> = emptyList(),
+    val title: String = "",
+    val notes: String? = null,
+    val category: String = TaskCategory.GENERAL.raw,
+    val dateKey: String = DateKeys.today(),
+    val status: String = TaskStatus.PENDING.raw,
+    val targetMinutes: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+) {
+    val parsedCategory: TaskCategory get() = TaskCategory.fromRaw(category)
+    val parsedStatus: TaskStatus get() = TaskStatus.fromRaw(status)
+    val minutesInt: Int get() = targetMinutes.toInt().coerceIn(0, 600)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class AiInsight(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val summary: String = "",
+    val easyTasks: List<String> = emptyList(),
+    val needsWork: List<String> = emptyList(),
+    val tips: List<String> = emptyList(),
+    val completionRate: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+) {
+    val completionPercent: Int get() = completionRate.toInt().coerceIn(0, 100)
+}
+
+data class DailyProgressPoint(
+    val dateKey: String,
+    val dayNumber: String,
+    val total: Int,
+    val completed: Int,
+    val missed: Int,
+) {
+    val percent: Int get() = if (total == 0) 0 else ((completed * 100f) / total).toInt().coerceIn(0, 100)
+}
+
+data class CategoryProgressStats(
+    val category: TaskCategory,
+    val total: Int,
+    val completed: Int,
+    val missed: Int,
+    val totalMinutesCompleted: Int,
+) {
+    val pending: Int get() = (total - completed - missed).coerceAtLeast(0)
+    val percent: Int get() = if (total == 0) 0 else ((completed * 100f) / total).toInt().coerceIn(0, 100)
+}
+
+object DateKeys {
+    private val keyFormatter: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+        SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    }
+
+    private val shortLabelFormatterHi: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+        SimpleDateFormat("d MMM", Locale("hi", "IN"))
+    }
+
+    private val shortLabelFormatterEn: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+        SimpleDateFormat("d MMM", Locale.ENGLISH)
+    }
+
+    private val dayNumFormatter: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+        SimpleDateFormat("d", Locale.US)
+    }
+
+    fun today(): String = keyForOffset(0)
+
+    fun keyForOffset(offsetDays: Int): String {
+        val cal = Calendar.getInstance()
+        cal.add(Calendar.DAY_OF_YEAR, offsetDays)
+        return keyFormatter.get()!!.format(cal.time)
+    }
+
+    fun lastNDays(days: Int = 21): List<String> {
+        return (-(days - 1)..0).map { offset -> keyForOffset(offset) }
+    }
+
+    fun shortLabel(dateKey: String, languageCode: String = "hi"): String {
+        return try {
+            val date: Date = keyFormatter.get()!!.parse(dateKey) ?: return dateKey
+            val fmt = if (languageCode == "en") shortLabelFormatterEn else shortLabelFormatterHi
+            fmt.get()!!.format(date)
+        } catch (_: Exception) {
+            dateKey
+        }
+    }
+
+    fun dayNumber(dateKey: String): String {
+        return try {
+            val date: Date = keyFormatter.get()!!.parse(dateKey) ?: return ""
+            dayNumFormatter.get()!!.format(date)
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    fun pairDocId(uid1: String, uid2: String): String =
+        if (uid1 < uid2) "${uid1}_${uid2}" else "${uid2}_${uid1}"
+}

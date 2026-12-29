@@ -1,0 +1,576 @@
+package com.example.viewmodel
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AiCoachRepository
+import com.example.data.AiInsight
+import com.example.data.CategoryProgressStats
+import com.example.data.DailyProgressPoint
+import com.example.data.DateKeys
+import com.example.data.DayFilter
+import com.example.data.PartnerLink
+import com.example.data.TaskCategory
+import com.example.data.TaskItem
+import com.example.data.TaskRepository
+import com.example.data.TaskStatus
+import com.example.data.UserProfile
+import com.example.i18n.AppLanguage
+import com.example.i18n.AppStrings
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.stringsFor
+import com.example.notifications.NotificationHelper
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+sealed interface DataUiState<out T> {
+    data object Loading : DataUiState<Nothing>
+    data class Success<T>(val data: T) : DataUiState<T>
+    data class Error(val message: String) : DataUiState<Nothing>
+}
+
+sealed interface AiUiState {
+    data object Idle : AiUiState
+    data object Loading : AiUiState
+    data class Error(val message: String) : AiUiState
+}
+
+data class DashboardMetrics(
+    val last21Days: List<DailyProgressPoint>,
+    val total21Days: Int,
+    val completed21Days: Int,
+    val missed21Days: Int,
+    val overallPercent: Int,
+    val categoryStats: List<CategoryProgressStats>,
+    val streakDays: Int,
+)
+
+class SankalpViewModel(
+    private val appContext: Context,
+    private val userId: String,
+    private val repository: TaskRepository,
+    private val aiCoachRepository: AiCoachRepository = AiCoachRepository(),
+) : ViewModel() {
+
+    private val _selectedDay = MutableStateFlow(DayFilter.TODAY)
+    val selectedDay: StateFlow<DayFilter> = _selectedDay.asStateFlow()
+
+    private val _partnerSelectedDay = MutableStateFlow(DayFilter.TODAY)
+    val partnerSelectedDay: StateFlow<DayFilter> = _partnerSelectedDay.asStateFlow()
+
+    private val _snackbarMessage = MutableStateFlow<String?>(null)
+    val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+
+    private val _aiActionState = MutableStateFlow<AiUiState>(AiUiState.Idle)
+    val aiActionState: StateFlow<AiUiState> = _aiActionState.asStateFlow()
+
+    private val _isBusy = MutableStateFlow(false)
+    val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val seenApprovalTaskIds = mutableSetOf<String>()
+    private var initialTaskLoadDone = false
+
+    private fun currentLanguage(): AppLanguage = LanguagePreferences.load(appContext)
+    private fun currentStrings(): AppStrings = stringsFor(currentLanguage())
+
+    val profileState: StateFlow<DataUiState<UserProfile?>> =
+        repository.observeUserProfile(userId)
+            .map<UserProfile?, DataUiState<UserProfile?>> { DataUiState.Success(it) }
+            .catch { error ->
+                val firestoreError = unwrapFirestoreError(error)
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(DataUiState.Error((firestoreError ?: error).message ?: "प्रोफ़ाइल लोड नहीं हो सकी।"))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = DataUiState.Loading,
+            )
+
+    private var lastSyncedPartnerUids: Set<String>? = null
+
+    val partnerLinksState: StateFlow<DataUiState<List<PartnerLink>>> =
+        repository.observePartnerLinks(userId)
+            .map<List<PartnerLink>, DataUiState<List<PartnerLink>>> { links ->
+                DataUiState.Success(links)
+            }
+            .catch { error ->
+                val firestoreError = unwrapFirestoreError(error)
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(DataUiState.Error((firestoreError ?: error).message ?: "पार्टनर जानकारी लोड नहीं हो सकी।"))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = DataUiState.Loading,
+            )
+
+    val allTasksState: StateFlow<DataUiState<List<TaskItem>>> =
+        repository.observeVisibleTasks(userId)
+            .map<List<TaskItem>, DataUiState<List<TaskItem>>> { tasks ->
+                handleIncomingNotifications(tasks)
+                DataUiState.Success(tasks)
+            }
+            .catch { error ->
+                val firestoreError = unwrapFirestoreError(error)
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(DataUiState.Error((firestoreError ?: error).message ?: "टास्क लोड करने में समस्या आई।"))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = DataUiState.Loading,
+            )
+
+    val aiInsightState: StateFlow<DataUiState<AiInsight?>> =
+        repository.observeAiInsight(userId)
+            .map<AiInsight?, DataUiState<AiInsight?>> { DataUiState.Success(it) }
+            .catch { error ->
+                val firestoreError = unwrapFirestoreError(error)
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(DataUiState.Error((firestoreError ?: error).message ?: "AI सुझाव लोड नहीं हो सके।"))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = DataUiState.Loading,
+            )
+
+    val dashboardMetrics: StateFlow<DashboardMetrics> =
+        allTasksState
+            .map { state ->
+                val myTasks = if (state is DataUiState.Success) {
+                    state.data.filter {
+                        it.ownerUid == userId &&
+                            it.parsedStatus != TaskStatus.PENDING_APPROVAL &&
+                            it.parsedStatus != TaskStatus.REJECTED
+                    }
+                } else {
+                    emptyList()
+                }
+                computeMetrics(myTasks)
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = computeMetrics(emptyList()),
+            )
+
+    val pendingApprovalsCount: StateFlow<Int> =
+        allTasksState
+            .map { state ->
+                if (state is DataUiState.Success) {
+                    state.data.count {
+                        it.ownerUid == userId && it.parsedStatus == TaskStatus.PENDING_APPROVAL
+                    }
+                } else {
+                    0
+                }
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = 0,
+            )
+
+    init {
+        NotificationHelper.ensureChannels(appContext)
+        viewModelScope.launch {
+            repository.ensureUserProfile()
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: "प्रोफ़ाइल सेटअप में समस्या आई।"
+                }
+        }
+        viewModelScope.launch {
+            combine(profileState, allTasksState) { profileUi, tasksUi ->
+                profileUi to tasksUi
+            }.collect { (profileUi, tasksUi) ->
+                val profile = (profileUi as? DataUiState.Success)?.data ?: return@collect
+                val tasks = (tasksUi as? DataUiState.Success)?.data ?: return@collect
+                val todayKey = DateKeys.today()
+                val pendingToday = tasks.count {
+                    it.ownerUid == userId &&
+                        it.dateKey == todayKey &&
+                        it.parsedStatus == TaskStatus.PENDING
+                }
+                NotificationHelper.scheduleDailyReminders(
+                    context = appContext,
+                    enabled = profile.reminderEnabled,
+                    times = profile.effectiveReminderTimes(),
+                    pendingCount = pendingToday,
+                )
+            }
+        }
+        // Auto-sync own self-tasks whenever linked partners change (e.g. partner enters my code).
+        viewModelScope.launch {
+            partnerLinksState.collect { linksUi ->
+                val links = (linksUi as? DataUiState.Success)?.data ?: return@collect
+                val partnerUids = links.mapNotNull { it.partnerUidFor(userId) }.distinct()
+                val partnerSet = partnerUids.toSet()
+                if (lastSyncedPartnerUids != partnerSet) {
+                    lastSyncedPartnerUids = partnerSet
+                    repository.syncMySelfTasksWithPartners(userId, partnerUids)
+                }
+            }
+        }
+    }
+
+    private fun unwrapFirestoreError(error: Throwable): FirebaseFirestoreException? =
+        generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+
+    private fun handleIncomingNotifications(tasks: List<TaskItem>) {
+        val incomingApprovals = tasks.filter {
+            it.ownerUid == userId &&
+                it.createdByUid != userId &&
+                it.parsedStatus == TaskStatus.PENDING_APPROVAL
+        }
+        if (!initialTaskLoadDone) {
+            seenApprovalTaskIds.addAll(incomingApprovals.map { it.id })
+            initialTaskLoadDone = true
+            return
+        }
+        incomingApprovals.forEach { task ->
+            if (task.id.isNotBlank() && seenApprovalTaskIds.add(task.id)) {
+                NotificationHelper.showPartnerTaskNotification(
+                    context = appContext,
+                    taskId = task.id,
+                    senderName = task.createdByName.ifBlank { "पार्टनर" },
+                    taskTitle = task.title,
+                )
+            }
+        }
+    }
+
+    private fun computeMetrics(myTasks: List<TaskItem>): DashboardMetrics {
+        val dateKeys = DateKeys.lastNDays(21)
+        val dateSet = dateKeys.toSet()
+        val tasksInRange = myTasks.filter { it.dateKey in dateSet }
+
+        val byDate = tasksInRange.groupBy { it.dateKey }
+        val dailyPoints = dateKeys.map { key ->
+            val items = byDate[key].orEmpty()
+            DailyProgressPoint(
+                dateKey = key,
+                dayNumber = DateKeys.dayNumber(key),
+                total = items.size,
+                completed = items.count { it.parsedStatus == TaskStatus.COMPLETED },
+                missed = items.count { it.parsedStatus == TaskStatus.MISSED },
+            )
+        }
+
+        val total = tasksInRange.size
+        val completed = tasksInRange.count { it.parsedStatus == TaskStatus.COMPLETED }
+        val missed = tasksInRange.count { it.parsedStatus == TaskStatus.MISSED }
+        val overallPct = if (total == 0) 0 else ((completed * 100f) / total).toInt().coerceIn(0, 100)
+
+        val categoryStats = TaskCategory.entries.map { cat ->
+            val catTasks = tasksInRange.filter { it.parsedCategory == cat }
+            CategoryProgressStats(
+                category = cat,
+                total = catTasks.size,
+                completed = catTasks.count { it.parsedStatus == TaskStatus.COMPLETED },
+                missed = catTasks.count { it.parsedStatus == TaskStatus.MISSED },
+                totalMinutesCompleted = catTasks
+                    .filter { it.parsedStatus == TaskStatus.COMPLETED }
+                    .sumOf { it.minutesInt },
+            )
+        }
+
+        // Current consecutive streak ending today (or yesterday if today has no completed task yet).
+        var streak = 0
+        for (idx in dailyPoints.indices.reversed()) {
+            val pt = dailyPoints[idx]
+            if (pt.completed > 0) {
+                streak++
+            } else if (idx == dailyPoints.lastIndex) {
+                continue
+            } else {
+                break
+            }
+        }
+
+        return DashboardMetrics(
+            last21Days = dailyPoints,
+            total21Days = total,
+            completed21Days = completed,
+            missed21Days = missed,
+            overallPercent = overallPct,
+            categoryStats = categoryStats,
+            streakDays = streak,
+        )
+    }
+
+    fun selectDay(filter: DayFilter) {
+        _selectedDay.value = filter
+    }
+
+    fun selectPartnerDay(filter: DayFilter) {
+        _partnerSelectedDay.value = filter
+    }
+
+    fun clearSnackbar() {
+        _snackbarMessage.value = null
+    }
+
+    private fun activePartnerLinks(): List<PartnerLink> =
+        (partnerLinksState.value as? DataUiState.Success)?.data.orEmpty()
+
+    private fun activePartnerUids(): List<String> =
+        activePartnerLinks().mapNotNull { it.partnerUidFor(userId) }.distinct()
+
+    fun addSelfTask(
+        title: String,
+        notes: String,
+        category: TaskCategory,
+        dateKey: String,
+        targetMinutes: Int,
+    ) {
+        val s = currentStrings()
+        val myName = (profileState.value as? DataUiState.Success)?.data?.displayName ?: s.defaultPartnerName
+        val partnerUids = activePartnerUids()
+
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.addSelfTask(
+                title = title,
+                notes = notes,
+                category = category,
+                dateKey = dateKey,
+                targetMinutes = targetMinutes,
+                myName = myName,
+                partnerUids = partnerUids,
+            ).onSuccess {
+                _snackbarMessage.value = s.snackTaskAdded
+            }.onFailure { err ->
+                _snackbarMessage.value = err.localizedMessage
+                    ?: if (s.language == AppLanguage.ENGLISH) "Failed to add task." else "टास्क जोड़ने में समस्या आई।"
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun updateTaskStatus(taskId: String, newStatus: TaskStatus) {
+        val s = currentStrings()
+        viewModelScope.launch {
+            repository.updateTaskStatus(taskId, newStatus)
+                .onSuccess {
+                    when (newStatus) {
+                        TaskStatus.COMPLETED -> _snackbarMessage.value = s.snackTaskCompleted
+                        TaskStatus.MISSED -> _snackbarMessage.value = s.snackTaskMissed
+                        TaskStatus.PENDING -> _snackbarMessage.value = s.snackTaskAccepted
+                        TaskStatus.REJECTED -> _snackbarMessage.value = s.snackTaskDeclined
+                        else -> Unit
+                    }
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage
+                        ?: if (s.language == AppLanguage.ENGLISH) "Failed to update status." else "स्थिति अपडेट नहीं हो सकी।"
+                }
+        }
+    }
+
+    fun deleteTask(taskId: String) {
+        val s = currentStrings()
+        viewModelScope.launch {
+            repository.deleteTask(taskId)
+                .onSuccess {
+                    _snackbarMessage.value = s.snackTaskDeleted
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage
+                        ?: if (s.language == AppLanguage.ENGLISH) "Failed to delete task." else "टास्क हटाने में समस्या आई।"
+                }
+        }
+    }
+
+    fun linkPartner(inviteCode: String) {
+        val s = currentStrings()
+        val myName = (profileState.value as? DataUiState.Success)?.data?.displayName ?: s.appName
+        val existingPartners = activePartnerUids()
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.linkPartnerByCode(inviteCode, myName, existingPartners)
+                .onSuccess { partnerName ->
+                    _snackbarMessage.value = s.snackPartnerLinked(partnerName)
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage
+                        ?: if (s.language == AppLanguage.ENGLISH) "Failed to link partner." else "पार्टनर लिंक नहीं हो सका।"
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun regenerateInviteCode() {
+        val s = currentStrings()
+        val profile = (profileState.value as? DataUiState.Success)?.data ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.regenerateInviteCode(profile.inviteCode, profile.displayName)
+                .onSuccess { newCode ->
+                    _snackbarMessage.value = s.snackCodeRotated(newCode)
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage
+                        ?: if (s.language == AppLanguage.ENGLISH) "Failed to generate new code." else "नया कोड बनाने में समस्या आई।"
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun unlinkPartner(link: PartnerLink) {
+        val s = currentStrings()
+        val partnerUid = link.partnerUidFor(userId)
+        val remaining = activePartnerUids().filter { it != partnerUid }
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.unlinkPartner(link.id, partnerUid, remaining)
+                .onSuccess {
+                    _snackbarMessage.value = s.snackPartnerUnlinked
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage
+                        ?: if (s.language == AppLanguage.ENGLISH) "Failed to unlink partner." else "कनेक्शन हटाने में समस्या आई।"
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun sendTaskToPartner(
+        partnerUid: String,
+        title: String,
+        notes: String,
+        category: TaskCategory,
+        dateKey: String,
+        targetMinutes: Int,
+    ) {
+        val s = currentStrings()
+        if (partnerUid.isBlank()) {
+            _snackbarMessage.value = s.errNeedPartnerFirst
+            return
+        }
+        val myName = (profileState.value as? DataUiState.Success)?.data?.displayName ?: s.defaultPartnerName
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.sendTaskToPartner(
+                partnerUid = partnerUid,
+                myName = myName,
+                title = title,
+                notes = notes,
+                category = category,
+                dateKey = dateKey,
+                targetMinutes = targetMinutes,
+            ).onSuccess {
+                _snackbarMessage.value = s.snackTaskSent
+            }.onFailure { err ->
+                _snackbarMessage.value = err.localizedMessage
+                    ?: if (s.language == AppLanguage.ENGLISH) "Failed to send task." else "टास्क भेजने में समस्या आई।"
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun updateReminderSettings(enabled: Boolean, times: List<String>) {
+        val s = currentStrings()
+        val normalized = times
+            .mapNotNull { com.example.data.ReminderTimeHelper.normalize(it) }
+            .distinct()
+            .sorted()
+            .take(com.example.data.ReminderTimeHelper.MAX_REMINDERS)
+        viewModelScope.launch {
+            repository.updateReminderSettings(enabled, normalized)
+                .onSuccess {
+                    _snackbarMessage.value = if (enabled) {
+                        s.snackRemindersUpdated(normalized.size)
+                    } else {
+                        s.snackReminderOff
+                    }
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage
+                        ?: if (s.language == AppLanguage.ENGLISH) "Failed to save reminder." else "रिमाइंडर सेव नहीं हो सका।"
+                }
+        }
+    }
+
+    fun updateDisplayName(newName: String) {
+        val s = currentStrings()
+        val profile = (profileState.value as? DataUiState.Success)?.data ?: return
+        val links = activePartnerLinks()
+        viewModelScope.launch {
+            repository.updateDisplayName(newName, profile.inviteCode, links)
+                .onSuccess {
+                    _snackbarMessage.value = s.snackNameUpdated
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage
+                        ?: if (s.language == AppLanguage.ENGLISH) "Failed to update name." else "नाम अपडेट नहीं हो सका।"
+                }
+        }
+    }
+
+    fun generateAiSuggestions() {
+        val lang = currentLanguage()
+        val s = stringsFor(lang)
+        val tasksState = allTasksState.value
+        val myTasks = if (tasksState is DataUiState.Success) {
+            val keys = DateKeys.lastNDays(21).toSet()
+            tasksState.data.filter {
+                it.ownerUid == userId &&
+                    it.dateKey in keys &&
+                    it.parsedStatus != TaskStatus.PENDING_APPROVAL &&
+                    it.parsedStatus != TaskStatus.REJECTED
+            }
+        } else {
+            emptyList()
+        }
+
+        if (myTasks.isEmpty()) {
+            _aiActionState.value = AiUiState.Error(s.errAiNeedTasks)
+            return
+        }
+
+        val metrics = dashboardMetrics.value
+        viewModelScope.launch {
+            _aiActionState.value = AiUiState.Loading
+            aiCoachRepository.generateSmartSuggestions(
+                recentTasks = myTasks,
+                overallPercent = metrics.overallPercent,
+                categoryStats = metrics.categoryStats,
+                language = lang,
+            ).onSuccess { generated ->
+                repository.saveAiInsight(generated)
+                    .onSuccess {
+                        _aiActionState.value = AiUiState.Idle
+                        _snackbarMessage.value = s.snackAiReady
+                    }
+                    .onFailure { saveErr ->
+                        _aiActionState.value = AiUiState.Error(
+                            saveErr.localizedMessage
+                                ?: if (lang == AppLanguage.ENGLISH) "Failed to save AI suggestions." else "AI सुझाव सेव नहीं हो सके।"
+                        )
+                    }
+            }.onFailure { err ->
+                _aiActionState.value = AiUiState.Error(
+                    err.localizedMessage
+                        ?: if (lang == AppLanguage.ENGLISH) {
+                            "Couldn't load AI suggestions. Please try again."
+                        } else {
+                            "AI सुझाव प्राप्त करने में समस्या आई। कृपया पुनः प्रयास करें।"
+                        }
+                )
+            }
+        }
+    }
+}

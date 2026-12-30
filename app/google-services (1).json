@@ -1,0 +1,55 @@
+{
+  "project_info": {
+    "project_number": "382905330620",
+    "project_id": "sankalp-8cb81",
+    "storage_bucket": "sankalp-8cb81.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:382905330620:android:85251a83a46db9390219b9",
+        "android_client_info": {
+          "package_name": "com.jitendra.sankalptasks"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "382905330620-f62v44j8c7vkca5nqa5r8f6u7mkiauko.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.jitendra.sankalptasks",
+            "certificate_hash": "5c9ef460025ec5c88efb187ff2ff05424eedda21"
+          }
+        },
+        {
+          "client_id": "382905330620-sgr1kpai127bp80t2lo1mrejucgiq0er.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.jitendra.sankalptasks",
+            "certificate_hash": "ec26cc7aa1618bc1d19ff8272d5fc65d4642576a"
+          }
+        },
+        {
+          "client_id": "382905330620-qgqa81p3ajobpqua4am00666srq1qj7r.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDvqILRtYmK1lzNVZxloBgdztbeLEPl4ek"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "382905330620-qgqa81p3ajobpqua4am00666srq1qj7r.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

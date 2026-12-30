@@ -121,11 +121,12 @@ fun onGoogleSignInClicked(
 ) {
     val s = stringsFor(LanguagePreferences.load(context))
     val auth = FirebaseSafety.safeAuth(context) ?: run {
-        onAuthError(s.authErrMissingConfig)
+        val detail = FirebaseSafety.diagnoseCloudAuthIssue(context) ?: "FirebaseAuth unavailable"
+        onAuthError("${s.authErrMissingConfig} ($detail)")
         return
     }
     val cm = credentialManager ?: run {
-        onAuthError(s.authErrMissingConfig)
+        onAuthError("${s.authErrMissingConfig} (CredentialManager unavailable)")
         return
     }
     val activity = context.findActivity() ?: run {
@@ -133,7 +134,7 @@ fun onGoogleSignInClicked(
         return
     }
     val clientId = FirebaseSafety.getValidWebClientId(context) ?: run {
-        onAuthError(s.authErrMissingConfig)
+        onAuthError("${s.authErrMissingConfig} (default_web_client_id missing)")
         return
     }
 
@@ -145,7 +146,7 @@ fun onGoogleSignInClicked(
             .build()
     } catch (t: Throwable) {
         Log.e(TAG, "Failed building Google Sign-In request", t)
-        onAuthError(s.authErrMissingConfig)
+        onAuthError("${s.authErrMissingConfig} (${t.localizedMessage ?: "request error"})")
         return
     }
 

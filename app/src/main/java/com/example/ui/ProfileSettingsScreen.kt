@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,6 +48,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddAPhoto
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -55,10 +59,12 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -103,8 +109,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import com.example.data.DateKeys
 import com.example.data.ProfilePhotoHelper
 import com.example.data.ReminderTimeHelper
+import com.example.data.ReminderType
+import com.example.data.TaskItem
+import com.example.data.TaskStatus
 import com.example.data.UserGender
 import com.example.data.UserProfile
 import com.example.i18n.AppLanguage
@@ -147,6 +157,12 @@ fun ProfileSettingsScreen(
     onSaveProfile: (displayName: String, age: Int?, gender: String?, photoBase64: String?) -> Unit,
     onUpdateReminder: (enabled: Boolean, times: List<String>) -> Unit,
     onSignOut: () -> Unit,
+    onOpenHistory: () -> Unit = {},
+    onOpenAiSummary: () -> Unit = {},
+    myTasksWithReminders: List<TaskItem> = emptyList(),
+    onToggleTaskReminderActive: (taskId: String, active: Boolean) -> Unit = { _, _ -> },
+    onSkipTaskReminderToday: (taskId: String) -> Unit = {},
+    onClearTaskReminder: (taskId: String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BackHandler { onBack() }
@@ -416,11 +432,42 @@ fun ProfileSettingsScreen(
                                     )
                                 }
                             }
+                        } else {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                            ) {
+                                Text(
+                                    text = if (isEn) "Offline" else "ऑफ़लाइन",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
                         }
                     }
                 }
 
                 Spacer(Modifier.height(2.dp))
+
+                // History & Analysis + AI Summary & Suggestions single-row items
+                ProfileNavigationRow(
+                    icon = Icons.Rounded.BarChart,
+                    title = s.profileHistoryCardTitle,
+                    subtitle = s.profileHistoryCardSubtitle,
+                    onClick = onOpenHistory,
+                    testTag = "profile_history_analysis_card",
+                )
+
+                ProfileNavigationRow(
+                    icon = Icons.Rounded.AutoAwesome,
+                    title = s.profileAiCardTitle,
+                    subtitle = s.profileAiCardSubtitle,
+                    onClick = onOpenAiSummary,
+                    testTag = "profile_ai_summary_card",
+                )
 
                 // 2. Accordion Row: Personal Details / Profile
                 SettingsAccordionRow(
@@ -446,111 +493,42 @@ fun ProfileSettingsScreen(
                         }
                     }
 
-                    // Profile Photo / DP picker row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            UserAvatar(
-                                name = if (isDefaultGuestName && name == profile?.displayName) "" else name,
-                                photoBase64 = photoBase64,
-                                photoUrl = if (photoBase64 == null) profile?.photoUrl else null,
-                                size = 76.dp,
-                                singleInitialOnly = true,
-                                preferPersonIconWhenBlank = true,
+                    // Compact DP Editor (Optional / Gallery / 3 Male + 3 Female Avatars)
+                    CompactAvatarEditor(
+                        displayName = if (isDefaultGuestName && name == profile?.displayName) "" else name,
+                        photoBase64 = photoBase64,
+                        photoUrl = if (photoBase64 == null) profile?.photoUrl else null,
+                        isProcessingPhoto = isProcessingPhoto,
+                        isBusy = isBusy,
+                        photoError = photoError,
+                        onPickFromGallery = {
+                            photoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                             )
-                            if (isProcessingPhoto) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(30.dp),
-                                    strokeWidth = 3.dp,
-                                )
-                            }
-                        }
+                        },
+                        onSelectAvatar = { key ->
+                            photoBase64 = if (photoBase64 == key) null else key
+                            photoError = null
+                        },
+                        onRemovePhoto = {
+                            photoBase64 = null
+                            photoError = null
+                        },
+                        avatarSize = 60.dp,
+                        testTagPrefix = "settings",
+                    )
 
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        photoPicker.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                        )
-                                    },
-                                    enabled = !isProcessingPhoto && !isBusy,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.testTag("settings_pick_photo_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AddAPhoto,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = if (photoBase64.isNullOrBlank()) {
-                                            s.profilePhotoChooseBtn
-                                        } else {
-                                            s.profilePhotoChangeBtn
-                                        },
-                                        style = MaterialTheme.typography.labelLarge,
-                                    )
-                                }
-
-                                if (!photoBase64.isNullOrBlank()) {
-                                    TextButton(
-                                        onClick = {
-                                            photoBase64 = null
-                                            photoError = null
-                                        },
-                                        enabled = !isProcessingPhoto && !isBusy,
-                                        modifier = Modifier.testTag("settings_remove_photo_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DeleteOutline,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = s.profilePhotoRemoveBtn,
-                                            color = MaterialTheme.colorScheme.error,
-                                            style = MaterialTheme.typography.labelLarge,
-                                        )
-                                    }
-                                }
-                            }
-
-                            Text(
-                                text = when {
-                                    isProcessingPhoto -> s.profilePhotoProcessing
-                                    photoError != null -> photoError.orEmpty()
-                                    else -> s.profilePhotoOptionalNote
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (photoError != null) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-                    }
-
-                    // Full Name (editable)
+                    // Username (editable)
                     OutlinedTextField(
                         value = name,
                         onValueChange = { if (it.length <= 80) name = it },
-                        label = { Text(s.profileFullNameLabel) },
+                        label = { Text(s.profileUsernameLabel) },
                         leadingIcon = {
-                            Icon(Icons.Rounded.Person, contentDescription = null)
+                            Icon(
+                                Icons.Rounded.Person,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
                         },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
@@ -567,7 +545,11 @@ fun ProfileSettingsScreen(
                         enabled = false,
                         label = { Text(s.profileEmailReadOnlyLabel) },
                         leadingIcon = {
-                            Icon(Icons.Rounded.Email, contentDescription = null)
+                            Icon(
+                                Icons.Rounded.Email,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
                         },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
@@ -576,56 +558,73 @@ fun ProfileSettingsScreen(
                             .testTag("profile_email_field"),
                     )
 
-                    // Age (optional numeric input)
-                    OutlinedTextField(
-                        value = ageText,
-                        onValueChange = { raw ->
-                            ageText = raw.filter { it.isDigit() }.take(3)
-                            ageError = null
-                        },
-                        label = { Text(s.profileAgeLabel) },
-                        placeholder = { Text(s.profileAgePlaceholder) },
-                        isError = ageError != null,
-                        supportingText = ageError?.let { err -> { Text(err) } },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("profile_age_input"),
-                    )
-
-                    // Gender selector chips
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = s.profileGenderLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // Compact Age & Gender row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        OutlinedTextField(
+                            value = ageText,
+                            onValueChange = { raw ->
+                                ageText = raw.filter { it.isDigit() }.take(3)
+                                ageError = null
+                            },
+                            label = { Text(s.profileAgeLabel) },
+                            placeholder = { Text(s.profileAgePlaceholder) },
+                            isError = ageError != null,
+                            supportingText = ageError?.let { err -> { Text(err) } },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .width(104.dp)
+                                .testTag("profile_age_input"),
                         )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth(),
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            UserGender.entries.forEach { genderOption ->
-                                val selected = selectedGender == genderOption
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = {
-                                        selectedGender = if (selected) null else genderOption
-                                    },
-                                    label = { Text(genderOption.localizedLabel(s)) },
-                                    leadingIcon = if (selected) {
-                                        {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp),
+                            Text(
+                                text = s.profileGenderLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                UserGender.entries.forEach { genderOption ->
+                                    val selected = selectedGender == genderOption
+                                    val chipInteraction = remember { MutableInteractionSource() }
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            selectedGender = if (selected) null else genderOption
+                                        },
+                                        interactionSource = chipInteraction,
+                                        label = {
+                                            Text(
+                                                text = genderOption.localizedLabel(s),
+                                                style = MaterialTheme.typography.labelMedium,
                                             )
-                                        }
-                                    } else null,
-                                    modifier = Modifier.testTag("profile_gender_${genderOption.raw.lowercase()}"),
-                                )
+                                        },
+                                        leadingIcon = if (selected) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp),
+                                                )
+                                            }
+                                        } else null,
+                                        modifier = Modifier
+                                            .floatingPressScale(chipInteraction)
+                                            .testTag("profile_gender_${genderOption.raw.lowercase()}"),
+                                    )
+                                }
                             }
                         }
                     }
@@ -635,6 +634,7 @@ fun ProfileSettingsScreen(
                         selectedGender?.raw != profile?.gender ||
                         photoBase64 != profile?.photoBase64
 
+                    val saveInteraction = remember { MutableInteractionSource() }
                     Button(
                         onClick = {
                             val trimmedAge = ageText.trim()
@@ -656,10 +656,13 @@ fun ProfileSettingsScreen(
                             )
                         },
                         enabled = name.trim().isNotEmpty() && hasChanges && !isProcessingPhoto && !isBusy,
+                        interactionSource = saveInteraction,
                         shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
+                            .height(48.dp)
+                            .floatingPressScale(saveInteraction)
                             .testTag("save_profile_button"),
                     ) {
                         if (isBusy) {
@@ -966,6 +969,133 @@ fun ProfileSettingsScreen(
                             Text(s.reminderAddCustomBtn, fontWeight = FontWeight.SemiBold)
                         }
                     }
+
+                    // Consolidated Active Task Reminders & Alarms Manager
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    Text(
+                        text = s.activeTaskRemindersTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    val todayKey = remember { DateKeys.today() }
+                    val pendingReminderTasks = remember(myTasksWithReminders) {
+                        myTasksWithReminders.filter {
+                            it.hasScheduledReminder() &&
+                                it.parsedStatus != TaskStatus.COMPLETED &&
+                                it.parsedStatus != TaskStatus.REJECTED
+                        }
+                    }
+                    if (pendingReminderTasks.isEmpty()) {
+                        Text(
+                            text = s.activeTaskRemindersEmpty,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pendingReminderTasks.forEach { task ->
+                                val isAlarm = task.parsedReminderType == ReminderType.ALARM
+                                val isSkippedToday = task.isSkippedOn(todayKey)
+                                val timeLabels = task.effectiveReminderTimes()
+                                    .joinToString(", ") { ReminderTimeHelper.formatDisplay(it, isEn) }
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLow),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isAlarm) {
+                                            com.example.ui.theme.PendingAmber.copy(alpha = 0.45f)
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                        },
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("task_reminder_manager_item_${task.id}"),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isAlarm) Icons.Rounded.Alarm else Icons.Rounded.Notifications,
+                                                contentDescription = null,
+                                                tint = if (isAlarm) com.example.ui.theme.PendingAmber else MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = task.title,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = buildString {
+                                                        append(timeLabels)
+                                                        if (task.repeatCountInt > 1) {
+                                                            append(" • ")
+                                                            append(s.taskRepeatBadge(task.repeatCountInt))
+                                                        }
+                                                        if (!task.reminderActive) {
+                                                            append(" • ")
+                                                            append(s.reminderPausedBadge)
+                                                        } else if (isSkippedToday) {
+                                                            append(" • ")
+                                                            append(s.reminderSkippedTodayBadge)
+                                                        }
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            Switch(
+                                                checked = task.reminderActive,
+                                                onCheckedChange = { checked ->
+                                                    onToggleTaskReminderActive(task.id, checked)
+                                                },
+                                                modifier = Modifier.testTag("task_reminder_toggle_${task.id}"),
+                                            )
+                                        }
+                                        Row(
+                                            horizontalArrangement = Arrangement.End,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            if (task.reminderActive && !isSkippedToday) {
+                                                TextButton(
+                                                    onClick = { onSkipTaskReminderToday(task.id) },
+                                                    modifier = Modifier.testTag("task_reminder_skip_${task.id}"),
+                                                ) {
+                                                    Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text(s.reminderSkipTodayBtn)
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = { onClearTaskReminder(task.id) },
+                                                modifier = Modifier.testTag("task_reminder_delete_${task.id}"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.DeleteOutline,
+                                                    contentDescription = s.reminderDeleteCd,
+                                                    tint = MissedRed,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // 6. Accordion Row: Account (Google Sign-In / Sign Out)
@@ -978,61 +1108,80 @@ fun ProfileSettingsScreen(
                     testTag = "settings_accordion_account",
                 ) {
                     if (isOfflineGuest) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = s.guestSettingsSignInTitle,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text(
-                                    text = s.guestSettingsSignInSubtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (canExitToSignIn) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = glass.tintedCardFill(MaterialTheme.colorScheme.primaryContainer),
+                            border = rememberGlassGlowBorder(
+                                active = true,
+                                fallback = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                ),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .glassSpecularHighlight(cornerRadius = 16.dp, glowActive = true),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        text = s.accountSwitchOfflineNote,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Text(
+                                        text = s.linkGmailCompactHint,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (!canExitToSignIn) {
+                                    Text(
+                                        text = s.guestConfigUnavailableNote,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                                 InlineGoogleSignInButton(
                                     testTag = "settings_google_sign_in_button",
                                     credentialManager = credentialManager,
+                                    labelOverride = s.linkGmailBtn,
                                     onAuthSuccess = onGoogleSignInSuccess,
-                                )
-                            } else {
-                                Text(
-                                    text = s.guestConfigUnavailableNote,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
-                    }
-
-                    if (canExitToSignIn) {
-                        if (isOfflineGuest) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                        }
+                    } else if (canExitToSignIn) {
+                        val signOutInteraction = remember { MutableInteractionSource() }
                         OutlinedButton(
                             onClick = onSignOut,
+                            interactionSource = signOutInteraction,
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(
                                 width = 1.dp,
-                                color = (if (isOfflineGuest) MaterialTheme.colorScheme.primary else MissedRed).copy(alpha = 0.5f),
+                                color = MissedRed.copy(alpha = 0.5f),
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
+                                .floatingPressScale(signOutInteraction)
                                 .testTag("sign_out_button"),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Logout,
                                 contentDescription = null,
-                                tint = if (isOfflineGuest) MaterialTheme.colorScheme.primary else MissedRed,
+                                tint = MissedRed,
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (isOfflineGuest) s.guestExitToSignInBtn else s.signOutBtn,
-                                color = if (isOfflineGuest) MaterialTheme.colorScheme.primary else MissedRed,
+                                text = s.signOutBtn,
+                                color = MissedRed,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
@@ -1046,6 +1195,95 @@ fun ProfileSettingsScreen(
                     modifier = Modifier.testTag("settings_credit_text"),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ProfileNavigationRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+    val glass = glassStyle()
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
+        border = rememberGlassGlowBorder(
+            active = isPressed,
+            fallback = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        ),
+        tonalElevation = if (glass.enabled) 0.dp else 1.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .floatingPressScale(interactionSource)
+            .glassSpecularHighlight(
+                cornerRadius = 22.dp,
+                glowActive = isPressed,
+            )
+            .testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 68.dp)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                    onClick = onClick,
+                )
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                modifier = Modifier.size(40.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }

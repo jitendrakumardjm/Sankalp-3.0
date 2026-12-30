@@ -1,0 +1,86 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Backdrop -->
+    <path android:pathData="M0,0h96v96h-96z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="96"
+                android:endY="96"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#FF9B4958" android:offset="0" />
+                <item android:color="#FF3A1A26" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Soft inner glow -->
+    <path
+        android:fillColor="#26FFB5C4"
+        android:pathData="M48,14a32,32 0 1,0 0,64a32,32 0 1,0 0,-64z" />
+    <!-- Wavy long hair back -->
+    <path
+        android:fillColor="#FF3D231A"
+        android:pathData="M21,42 C20,21 33,13 48,13 C63,13 76,21 75,42 C75,58 79,72 72,82 L24,82 C17,72 21,58 21,42 Z" />
+    <!-- Shoulders -->
+    <path
+        android:fillColor="#FFE27A84"
+        android:pathData="M18,96 C20,76 32,68 48,68 C64,68 76,76 78,96 Z" />
+    <!-- Cozy scarf -->
+    <path
+        android:fillColor="#FF2FBF8C"
+        android:pathData="M34,68 C40,74 56,74 62,68 C64,76 58,83 48,83 C38,83 32,76 34,68 Z" />
+    <path
+        android:fillColor="#FF239B71"
+        android:pathData="M41,77 L46,77 L45,96 L39,96 Z" />
+    <!-- Neck -->
+    <path
+        android:fillColor="#FFC5855A"
+        android:pathData="M43,58h10v11a5,5 0 0,1 -10,0z" />
+    <!-- Face -->
+    <path
+        android:fillColor="#FFD9986B"
+        android:pathData="M48,23 C36,23 30,32 30,44 C30,56 38,64 48,64 C58,64 66,56 66,44 C66,32 60,23 48,23 Z" />
+    <!-- Cheeks -->
+    <path
+        android:fillColor="#48EF7D88"
+        android:pathData="M36,49a4,2.5 0 1,0 0,5a4,2.5 0 1,0 0,-5z M60,49a4,2.5 0 1,0 0,5a4,2.5 0 1,0 0,-5z" />
+    <!-- Side-swept bangs -->
+    <path
+        android:fillColor="#FF3D231A"
+        android:pathData="M28,43 C27,26 37,18 48,18 C61,18 70,27 68,45 C64,34 57,28 49,26 C42,32 34,35 28,43 Z" />
+    <!-- Small hair highlight -->
+    <path
+        android:fillColor="#FF633B2C"
+        android:pathData="M39,21 C47,18 57,20 63,26 C56,23 47,22 39,24 Z" />
+    <!-- Eyebrows -->
+    <path
+        android:pathData="M36,39 Q40,37 44,39 M52,39 Q56,37 60,39"
+        android:strokeColor="#FF3D231A"
+        android:strokeLineCap="round"
+        android:strokeWidth="2" />
+    <!-- Eyes -->
+    <path
+        android:fillColor="#FF1F1614"
+        android:pathData="M40,43.5a2.8,3.1 0 1,0 0,6.2a2.8,3.1 0 1,0 0,-6.2z M56,43.5a2.8,3.1 0 1,0 0,6.2a2.8,3.1 0 1,0 0,-6.2z" />
+    <!-- Eye sparkles -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M41,44.8a1,1 0 1,0 0,2a1,1 0 1,0 0,-2z M57,44.8a1,1 0 1,0 0,2a1,1 0 1,0 0,-2z" />
+    <!-- Bindi / cute detail omitted for universal appeal; warm smile -->
+    <path
+        android:pathData="M42.5,55.5 Q48,60 53.5,55.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.3" />
+    <!-- Gold hoop earrings -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M29,51a3,3 0 1,0 0,6a3,3 0 1,0 0,-6z M67,51a3,3 0 1,0 0,6a3,3 0 1,0 0,-6z"
+        android:strokeColor="#FFFFDD8C"
+        android:strokeWidth="1.6" />
+</vector>

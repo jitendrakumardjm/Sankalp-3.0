@@ -139,20 +139,37 @@ object TaskAlarmScheduler {
         val now = System.currentTimeMillis()
 
         val activeScheduledIds = mutableSetOf<String>()
+        val todayKey = com.example.data.DateKeys.today()
         tasks.forEach { task ->
             if (task.id.isBlank()) return@forEach
             if (task.parsedStatus != TaskStatus.PENDING) return@forEach
-            val timeStr = task.reminderTime?.takeIf { it.isNotBlank() } ?: return@forEach
-            val triggerAt = computeTriggerMillis(task.dateKey, timeStr) ?: return@forEach
-            if (triggerAt <= now) return@forEach
+            if (!task.reminderActive) return@forEach
+            if (task.isSkippedOn(todayKey) && task.dateKey == todayKey) return@forEach
+            val times = task.effectiveReminderTimes()
+            if (times.isEmpty()) return@forEach
 
-            scheduleTaskAlert(
-                context = context,
-                alarmManager = alarmManager,
-                task = task,
-                triggerAtMillis = triggerAt,
-            )
-            activeScheduledIds.add(task.id)
+            val repeats = if (task.parsedReminderType == ReminderType.NOTIFICATION) {
+                task.repeatCountInt
+            } else {
+                1
+            }
+            val repeatSpacingMillis = 15L * 60L * 1000L
+            times.forEachIndexed { timeIdx, timeStr ->
+                val baseTrigger = computeTriggerMillis(task.dateKey, timeStr) ?: return@forEachIndexed
+                for (rep in 0 until repeats) {
+                    val triggerAt = baseTrigger + rep * repeatSpacingMillis
+                    if (triggerAt <= now) continue
+                    val slotKey = "${task.id}__${timeIdx}__${rep}"
+                    scheduleTaskAlert(
+                        context = context,
+                        alarmManager = alarmManager,
+                        task = task,
+                        slotKey = slotKey,
+                        triggerAtMillis = triggerAt,
+                    )
+                    activeScheduledIds.add(slotKey)
+                }
+            }
         }
 
         // Cancel any previously scheduled alerts that are no longer pending/scheduled.
@@ -165,19 +182,29 @@ object TaskAlarmScheduler {
             .apply()
     }
 
-    fun cancelTaskAlert(context: Context, taskId: String) {
-        if (taskId.isBlank()) return
+    fun cancelTaskAlert(context: Context, taskIdOrSlotKey: String) {
+        if (taskIdOrSlotKey.isBlank()) return
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
-        val intent = Intent(context, TaskAlarmReceiver::class.java)
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            requestCodeFor(taskId),
-            intent,
-            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
-        )
-        if (pendingIntent != null) {
-            alarmManager.cancel(pendingIntent)
-            pendingIntent.cancel()
+        val cancelOne: (String) -> Unit = { key ->
+            val intent = Intent(context, TaskAlarmReceiver::class.java)
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                requestCodeFor(key),
+                intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+            )
+            if (pendingIntent != null) {
+                alarmManager.cancel(pendingIntent)
+                pendingIntent.cancel()
+            }
+        }
+        cancelOne(taskIdOrSlotKey)
+        if (!taskIdOrSlotKey.contains("__")) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefix = "${taskIdOrSlotKey}__"
+            prefs.getStringSet(KEY_TASK_IDS, emptySet()).orEmpty()
+                .filter { it.startsWith(prefix) }
+                .forEach { cancelOne(it) }
         }
     }
 
@@ -185,16 +212,17 @@ object TaskAlarmScheduler {
         context: Context,
         alarmManager: AlarmManager,
         task: TaskItem,
+        slotKey: String,
         triggerAtMillis: Long,
     ) {
         val isAlarm = task.parsedReminderType == ReminderType.ALARM
         val receiverIntent = Intent(context, TaskAlarmReceiver::class.java).apply {
-            putExtra(EXTRA_TASK_ID, task.id)
+            putExtra(EXTRA_TASK_ID, slotKey)
             putExtra(EXTRA_TASK_TITLE, task.title)
             putExtra(EXTRA_TASK_CATEGORY, task.parsedCategory.raw)
             putExtra(EXTRA_IS_ALARM, isAlarm)
         }
-        val reqCode = requestCodeFor(task.id)
+        val reqCode = requestCodeFor(slotKey)
         val pendingIntent = PendingIntent.getBroadcast(
             context,
             reqCode,

@@ -161,103 +161,37 @@ fun CompleteProfileScreen(
                     )
                 }
 
-                // Avatar picker card
+                // Compact Avatar / DP picker card (Gallery, Remove, or 6 built-in cartoon avatars)
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(22.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            UserAvatar(
-                                name = fullName.ifBlank { profile.displayName },
-                                photoBase64 = photoBase64,
-                                photoUrl = if (photoBase64 == null) profile.photoUrl else null,
-                                size = 96.dp,
+                    CompactAvatarEditor(
+                        displayName = fullName.ifBlank { profile.displayName },
+                        photoBase64 = photoBase64,
+                        photoUrl = if (photoBase64 == null) profile.photoUrl else null,
+                        isProcessingPhoto = isProcessingPhoto,
+                        isBusy = isBusy,
+                        photoError = photoError,
+                        onPickFromGallery = {
+                            photoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                             )
-                            if (isProcessingPhoto) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(36.dp),
-                                    strokeWidth = 3.dp,
-                                )
-                            }
-                        }
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    photoPicker.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                    )
-                                },
-                                enabled = !isProcessingPhoto && !isBusy,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.testTag("complete_profile_pick_photo_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AddAPhoto,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = if (photoBase64.isNullOrBlank()) {
-                                        s.profilePhotoChooseBtn
-                                    } else {
-                                        s.profilePhotoChangeBtn
-                                    },
-                                )
-                            }
-
-                            if (!photoBase64.isNullOrBlank()) {
-                                TextButton(
-                                    onClick = {
-                                        photoBase64 = null
-                                        photoError = null
-                                    },
-                                    enabled = !isProcessingPhoto && !isBusy,
-                                    modifier = Modifier.testTag("complete_profile_remove_photo_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = s.profilePhotoRemoveBtn,
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                            }
-                        }
-
-                        Text(
-                            text = when {
-                                isProcessingPhoto -> s.profilePhotoProcessing
-                                photoError != null -> photoError.orEmpty()
-                                else -> s.profilePhotoOptionalNote
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (photoError != null) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            textAlign = TextAlign.Center,
-                        )
-                    }
+                        },
+                        onSelectAvatar = { key ->
+                            photoBase64 = if (photoBase64 == key) null else key
+                            photoError = null
+                        },
+                        onRemovePhoto = {
+                            photoBase64 = null
+                            photoError = null
+                        },
+                        avatarSize = 68.dp,
+                        testTagPrefix = "complete_profile",
+                        modifier = Modifier.padding(16.dp),
+                    )
                 }
 
                 // Profile form fields

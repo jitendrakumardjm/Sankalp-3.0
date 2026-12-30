@@ -104,6 +104,11 @@ fun CategoryScreen(
             }
 
             is DataUiState.Success -> {
+                val partnerJointStatusMap = remember(tasksState.data, userId) {
+                    tasksState.data
+                        .filter { it.ownerUid != userId && !it.jointGroupId.isNullOrBlank() }
+                        .associate { it.jointGroupId!! to it.parsedStatus }
+                }
                 val allCategoryTasks = remember(tasksState.data, userId, category) {
                     tasksState.data.filter {
                         it.ownerUid == userId &&
@@ -208,37 +213,39 @@ fun CategoryScreen(
                         DaySwitcherRow(selectedDay = selectedDay, onSelect = onSelectDay)
                     }
 
-                    item(key = "cat_presets") {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = s.quickAddForDay(dayLabel),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                presets.forEach { (presetTitle, mins) ->
-                                    val chipInteraction = remember { MutableInteractionSource() }
-                                    AssistChip(
-                                        onClick = { onQuickAdd(presetTitle, mins) },
-                                        interactionSource = chipInteraction,
-                                        label = { Text("$presetTitle • ${mins}m") },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Add,
-                                                contentDescription = null,
-                                                tint = accent,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                        },
-                                        modifier = Modifier
-                                            .floatingPressScale(chipInteraction, pressedScale = 0.96f)
-                                            .testTag("quick_add_${category.name.lowercase()}_$mins"),
-                                    )
+                    if (selectedDay != DayFilter.YESTERDAY) {
+                        item(key = "cat_presets") {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = s.quickAddForDay(dayLabel),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    presets.forEach { (presetTitle, mins) ->
+                                        val chipInteraction = remember { MutableInteractionSource() }
+                                        AssistChip(
+                                            onClick = { onQuickAdd(presetTitle, mins) },
+                                            interactionSource = chipInteraction,
+                                            label = { Text("$presetTitle • ${mins}m") },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Add,
+                                                    contentDescription = null,
+                                                    tint = accent,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .floatingPressScale(chipInteraction, pressedScale = 0.96f)
+                                                .testTag("quick_add_${category.name.lowercase()}_$mins"),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -265,20 +272,26 @@ fun CategoryScreen(
                                     )
                                     Spacer(Modifier.height(8.dp))
                                     Text(
-                                        text = s.emptyCategoryTitle(dayLabel, catLabel),
+                                        text = if (selectedDay == DayFilter.YESTERDAY) {
+                                            s.yesterdayEmptyMessage
+                                        } else {
+                                            s.emptyCategoryTitle(dayLabel, catLabel)
+                                        },
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         textAlign = TextAlign.Center,
                                     )
-                                    Spacer(Modifier.height(12.dp))
-                                    Button(
-                                        onClick = onOpenAddTask,
-                                        colors = ButtonDefaults.buttonColors(containerColor = accent),
-                                        shape = RoundedCornerShape(14.dp),
-                                    ) {
-                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(s.addCategoryTask(catLabel))
+                                    if (selectedDay != DayFilter.YESTERDAY) {
+                                        Spacer(Modifier.height(12.dp))
+                                        Button(
+                                            onClick = onOpenAddTask,
+                                            colors = ButtonDefaults.buttonColors(containerColor = accent),
+                                            shape = RoundedCornerShape(14.dp),
+                                        ) {
+                                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(s.addCategoryTask(catLabel))
+                                        }
                                     }
                                 }
                             }
@@ -289,6 +302,7 @@ fun CategoryScreen(
                                 task = task,
                                 isOwner = true,
                                 showCategoryChip = false,
+                                partnerJointStatus = task.jointGroupId?.let { partnerJointStatusMap[it] },
                                 onSetStatus = { status -> onSetStatus(task.id, status) },
                                 onDelete = { onDeleteTask(task.id) },
                                 onEdit = { onEditTask(task) },

@@ -1,44 +1,56 @@
 name: Build APK
 on: [push, workflow_dispatch]
-
-permissions:
-  contents: write
-
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
-
-      - name: Check or Generate Permanent debug.keystore
+      - name: Verify Firebase configuration files
         run: |
-          if [ ! -f debug.keystore ]; then
-            echo "Generating new permanent debug.keystore..."
-            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-               git add -f debug.keystore
-          
-            git commit -m "Save permanent debug.keystore"
-            git push
+          test -f app/google-services.json || { echo "ERROR: app/google-services.json is missing!"; exit 1; }
+          test -f app/src/main/res/values/firebase_applet_config.xml || { echo "ERROR: firebase_applet_config.xml is missing!"; exit 1; }
+          python3 - <<'PY'
+          import json, sys
+          with open("app/google-services.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          project_id = data.get("project_info", {}).get("project_id")
+          assert project_id == "sankalp-8cb81", f"Unexpected project_id: {project_id}"
+          clients = data.get("client", [])
+          matching = [
+              c for c in clients
+              if c.get("client_info", {}).get("android_client_info", {}).get("package_name") == "com.jitendra.sankalptasks"
+          ]
+          assert matching, "No client matching com.jitendra.sankalptasks found in google-services.json"
+          oauth_clients = matching[0].get("oauth_client", [])
+          web_clients = [o for o in oauth_clients if o.get("client_type") == 3]
+          assert web_clients, "Missing Web OAuth client (client_type=3) for default_web_client_id"
+          print("Verified google-services.json for", project_id, "and web client:", web_clients[0]["client_id"])
+          PY
+      - name: Restore debug.keystore (matches Firebase SHA-1)
+        run: |
+          if [ -f debug.keystore.base64 ]; then
+            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "Restored debug.keystore from debug.keystore.base64"
           else
-            echo "Using existing permanent debug.keystore"
+            echo "WARNING: debug.keystore.base64 missing; generating a new debug.keystore (Google Sign-In SHA-1 will NOT match Firebase!)"
+            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
-
-      - name: Print SHA-1
-        run: keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep SHA1
-
+          keytool -list -v -keystore debug.keystore -storepass android | grep -E "SHA1|SHA256" || true
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
-
       - name: Build Debug APK
         run: ./gradlew assembleDebug
-
+      - name: Verify generated default_web_client_id
+        run: |
+          GENERATED="app/build/generated/res/processDebugGoogleServices/values/values.xml"
+          test -f "$GENERATED" || { echo "ERROR: $GENERATED was not generated!"; exit 1; }
+          grep -q 'name="default_web_client_id"' "$GENERATED" || { echo "ERROR: default_web_client_id missing in $GENERATED!"; exit 1; }
+          grep -q 'name="google_app_id"' "$GENERATED" || { echo "ERROR: google_app_id missing in $GENERATED!"; exit 1; }
+          echo "Verified generated Google Services resources."
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

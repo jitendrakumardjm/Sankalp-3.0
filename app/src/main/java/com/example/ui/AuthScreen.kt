@@ -170,6 +170,12 @@ fun AuthScreen(
                     )
                 }
 
+                Spacer(Modifier.height(8.dp))
+                DjmCreditBadge(
+                    onDarkBrandBackground = false,
+                    modifier = Modifier.testTag("auth_credit_badge"),
+                )
+
                 Spacer(Modifier.height(10.dp))
 
                 Text(
@@ -265,75 +271,73 @@ fun AuthScreen(
                     }
                 }
 
-                if (cloudAuthReady) {
-                    Button(
-                        onClick = {
-                            errorMessage = null
-                            isLoading = true
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                scope = scope,
-                                onAuthSuccess = {
-                                    isLoading = false
-                                    onAuthSuccess()
-                                },
-                                onAuthError = { msg ->
-                                    isLoading = false
-                                    errorMessage = msg
-                                },
-                                onAuthCancelled = {
-                                    isLoading = false
-                                },
-                            )
-                        },
-                        enabled = !isLoading,
-                        shape = RoundedCornerShape(18.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp)
-                            .testTag("google_sign_in_button"),
-                    ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                strokeWidth = 2.5.dp,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                text = s.signingIn,
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                        } else {
-                            Surface(
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                shape = CircleShape,
-                                modifier = Modifier.size(28.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "G",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
+                Button(
+                    onClick = {
+                        errorMessage = null
+                        isLoading = true
+                        onGoogleSignInClicked(
+                            context = context,
+                            credentialManager = credentialManager,
+                            scope = scope,
+                            onAuthSuccess = {
+                                isLoading = false
+                                onAuthSuccess()
+                            },
+                            onAuthError = { msg ->
+                                isLoading = false
+                                errorMessage = msg
+                            },
+                            onAuthCancelled = {
+                                isLoading = false
+                            },
+                        )
+                    },
+                    enabled = !isLoading,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("google_sign_in_button"),
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.5.dp,
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = s.signingIn,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    } else {
+                        Surface(
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            shape = CircleShape,
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "G",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                )
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                text = s.signInGoogle,
-                                style = MaterialTheme.typography.titleMedium,
-                            )
                         }
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = s.signInGoogle,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
                     }
-
-                    Spacer(Modifier.height(10.dp))
                 }
+
+                Spacer(Modifier.height(10.dp))
 
                 OutlinedButton(
                     onClick = onContinueGuest,

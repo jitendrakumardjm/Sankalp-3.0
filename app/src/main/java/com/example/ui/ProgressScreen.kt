@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Lightbulb
@@ -30,12 +32,17 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -711,19 +718,18 @@ private fun AiCoachCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (canSignInWithGoogle) {
-                            InlineGoogleSignInButton(
-                                testTag = "progress_google_sign_in_button",
-                                credentialManager = credentialManager,
-                                onAuthSuccess = onGoogleSignInSuccess,
-                            )
-                        } else {
+                        if (!canSignInWithGoogle) {
                             Text(
                                 text = s.guestConfigUnavailableNote,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        InlineGoogleSignInButton(
+                            testTag = "progress_google_sign_in_button",
+                            credentialManager = credentialManager,
+                            onAuthSuccess = onGoogleSignInSuccess,
+                        )
                     }
                 }
             } else {
@@ -805,3 +811,319 @@ private fun InsightBulletGroup(
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HistoryAnalysisScreen(
+    metrics: DashboardMetrics,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BackHandler { onBack() }
+    val s = appStrings()
+    val glass = glassStyle()
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = if (glass.enabled) Color.Transparent else MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = s.profileHistoryCardTitle,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("history_back_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = s.cdBack,
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = if (glass.enabled) Color.Transparent else MaterialTheme.colorScheme.surface,
+                ),
+            )
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 640.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                item(key = "history_hero") {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
+                        tonalElevation = if (glass.enabled) 0.dp else 2.dp,
+                        border = glass.border() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .glassSpecularHighlight(cornerRadius = 24.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        ) {
+                            CircularProgressRing(
+                                percent = metrics.overallPercent,
+                                accentColor = MaterialTheme.colorScheme.primary,
+                                size = 96.dp,
+                                strokeWidth = 10.dp,
+                                label = s.days21Label,
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = s.last3WeeksTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = s.last21Summary(metrics.completed21Days, metrics.total21Days, metrics.missed21Days),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LocalFireDepartment,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = s.streakLabel(metrics.streakDays),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "history_chart") {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
+                        border = glass.border() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .glassSpecularHighlight(cornerRadius = 24.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = s.graph21Title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = s.dailyCompletionSubtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            HistoryBarChart(
+                                points = metrics.last21Days,
+                                barColor = MaterialTheme.colorScheme.primary,
+                                emptyBarColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                missedBarColor = MissedRed.copy(alpha = 0.55f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(116.dp),
+                            )
+                            Text(
+                                text = s.heatmapTitle,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            HeatmapGrid(points = metrics.last21Days)
+                        }
+                    }
+                }
+
+                item(key = "history_categories") {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
+                        border = glass.border() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .glassSpecularHighlight(cornerRadius = 24.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = s.categoryBreakdownTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            metrics.categoryStats.forEach { stat ->
+                                CategoryStatRow(stat = stat)
+                            }
+                        }
+                    }
+                }
+
+                item(key = "history_missed_reasons") {
+                    MissedReasonsCard(
+                        topReasons = metrics.topMissedReasons,
+                        recentMissedTasks = metrics.recentMissedTasks,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AiSummaryScreen(
+    metrics: DashboardMetrics,
+    aiInsightState: DataUiState<AiInsight?>,
+    aiActionState: AiUiState,
+    isOfflineGuest: Boolean,
+    canSignInWithGoogle: Boolean,
+    credentialManager: CredentialManager?,
+    onGoogleSignInSuccess: () -> Unit,
+    onGenerateAi: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BackHandler { onBack() }
+    val s = appStrings()
+    val glass = glassStyle()
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = if (glass.enabled) Color.Transparent else MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = s.profileAiCardTitle,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("ai_summary_back_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = s.cdBack,
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = if (glass.enabled) Color.Transparent else MaterialTheme.colorScheme.surface,
+                ),
+            )
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 640.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                item(key = "ai_snapshot_bar") {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = glass.tintedCardFill(MaterialTheme.colorScheme.secondaryContainer),
+                        border = glass.border(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .glassSpecularHighlight(cornerRadius = 20.dp, glowActive = true, accentColor = MaterialTheme.colorScheme.secondary),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = s.last3WeeksTitle,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = s.last21Summary(metrics.completed21Days, metrics.total21Days, metrics.missed21Days),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                                )
+                            }
+                            Text(
+                                text = "${metrics.overallPercent}%",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+
+                item(key = "ai_coach_main") {
+                    AiCoachCard(
+                        insightState = aiInsightState,
+                        actionState = aiActionState,
+                        isOfflineGuest = isOfflineGuest,
+                        canSignInWithGoogle = canSignInWithGoogle,
+                        credentialManager = credentialManager,
+                        onGoogleSignInSuccess = onGoogleSignInSuccess,
+                        onGenerate = onGenerateAi,
+                    )
+                }
+            }
+        }
+    }
+}
+

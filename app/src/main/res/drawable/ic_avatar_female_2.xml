@@ -1,0 +1,88 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Backdrop -->
+    <path android:pathData="M0,0h96v96h-96z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="96"
+                android:endY="96"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#FF5B4182" android:offset="0" />
+                <item android:color="#FF241A38" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Soft inner glow -->
+    <path
+        android:fillColor="#26D6B8FF"
+        android:pathData="M48,14a32,32 0 1,0 0,64a32,32 0 1,0 0,-64z" />
+    <!-- High bun / ponytail -->
+    <path
+        android:fillColor="#FF2E1E1B"
+        android:pathData="M48,7a10,9 0 1,0 0,18a10,9 0 1,0 0,-18z" />
+    <!-- Scrunchie -->
+    <path
+        android:fillColor="#FF43DE9C"
+        android:pathData="M40,18 C43,15.5 53,15.5 56,18 C54,22 42,22 40,18 Z" />
+    <!-- Sweater shoulders -->
+    <path
+        android:fillColor="#FF7E5EA8"
+        android:pathData="M18,96 C20,76 32,68 48,68 C64,68 76,76 78,96 Z" />
+    <!-- Turtleneck trim -->
+    <path
+        android:fillColor="#FF674A8C"
+        android:pathData="M39,65h18v9c-5,4 -13,4 -18,0z" />
+    <!-- Neck -->
+    <path
+        android:fillColor="#FFDCA07A"
+        android:pathData="M43,58h10v9a5,5 0 0,1 -10,0z" />
+    <!-- Ears -->
+    <path
+        android:fillColor="#FFDCA07A"
+        android:pathData="M29,43a4.5,5.5 0 1,0 0,11a4.5,5.5 0 1,0 0,-11z M67,43a4.5,5.5 0 1,0 0,11a4.5,5.5 0 1,0 0,-11z" />
+    <!-- Face -->
+    <path
+        android:fillColor="#FFEBB38D"
+        android:pathData="M48,22 C36,22 30,31 30,43 C30,56 38,64 48,64 C58,64 66,56 66,43 C66,31 60,22 48,22 Z" />
+    <!-- Hair -->
+    <path
+        android:fillColor="#FF2E1E1B"
+        android:pathData="M29,43 C27,26 36,18 48,18 C60,18 69,26 67,43 C65,34 61,28 54,27 C48,31 39,30 33,27 C31,32 30,37 29,43 Z" />
+    <!-- Round glasses tint -->
+    <path
+        android:fillColor="#30FFFFFF"
+        android:pathData="M39,38a6.8,6.8 0 1,0 0,13.6a6.8,6.8 0 1,0 0,-13.6z M57,38a6.8,6.8 0 1,0 0,13.6a6.8,6.8 0 1,0 0,-13.6z" />
+    <!-- Eyebrows -->
+    <path
+        android:pathData="M35,35 Q39,33 43,35 M53,35 Q57,33 61,35"
+        android:strokeColor="#FF2E1E1B"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.9" />
+    <!-- Eyes -->
+    <path
+        android:fillColor="#FF1F1A1C"
+        android:pathData="M39.5,42.5a2.6,2.8 0 1,0 0,5.6a2.6,2.8 0 1,0 0,-5.6z M56.5,42.5a2.6,2.8 0 1,0 0,5.6a2.6,2.8 0 1,0 0,-5.6z" />
+    <!-- Eye sparkles -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M40.3,43.5a0.9,0.9 0 1,0 0,1.8a0.9,0.9 0 1,0 0,-1.8z M57.3,43.5a0.9,0.9 0 1,0 0,1.8a0.9,0.9 0 1,0 0,-1.8z" />
+    <!-- Round glasses frame -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M39,38a6.8,6.8 0 1,0 0,13.6a6.8,6.8 0 1,0 0,-13.6z M57,38a6.8,6.8 0 1,0 0,13.6a6.8,6.8 0 1,0 0,-13.6z M45.8,44.2 L50.2,44.2"
+        android:strokeColor="#FFF6D28B"
+        android:strokeLineCap="round"
+        android:strokeWidth="2" />
+    <!-- Smile -->
+    <path
+        android:pathData="M43,55.5 Q48,59.5 53,55.5"
+        android:strokeColor="#FFB55A62"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.2" />
+</vector>

@@ -56,6 +56,14 @@ service cloud.firestore {
       return val is string && val.size() <= 100000;
     }
 
+    function isValidRole(val) {
+      return val in ['FRIEND', 'PARTNER'];
+    }
+
+    function isValidOptCode(data, field) {
+      return !((field) in data) || data[field] == null || isValidInviteCode(data[field]);
+    }
+
     // --- Validation Blueprints ---
     function isValidUserProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
@@ -67,6 +75,8 @@ service cloud.firestore {
              (!('gender' in data) || data.gender == null || data.gender in ['MALE', 'FEMALE', 'OTHER']) &&
              (!('profileCompleted' in data) || data.profileCompleted is bool) &&
              isValidInviteCode(data.inviteCode) &&
+             isValidOptCode(data, 'friendCode') &&
+             isValidOptCode(data, 'partnerCode') &&
              (!('partnerUid' in data) || data.partnerUid == null || (data.partnerUid is string && data.partnerUid.size() <= 128)) &&
              (!('partnerName' in data) || data.partnerName == null || (data.partnerName is string && data.partnerName.size() <= 80)) &&
              data.reminderEnabled is bool &&
@@ -84,6 +94,7 @@ service cloud.firestore {
       return isValidInviteCode(data.code) &&
              data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
              data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
+             (!('role' in data) || data.role == null || isValidRole(data.role)) &&
              isValidTimestamp(data.createdAt);
     }
 
@@ -100,8 +111,34 @@ service cloud.firestore {
              data.userBName is string && data.userBName.size() >= 1 && data.userBName.size() <= 80 &&
              (!('userAPhotoBase64' in data) || data.userAPhotoBase64 == null || isValidPhotoBase64(data.userAPhotoBase64)) &&
              (!('userBPhotoBase64' in data) || data.userBPhotoBase64 == null || isValidPhotoBase64(data.userBPhotoBase64)) &&
+             (!('role' in data) || data.role == null || isValidRole(data.role)) &&
+             (!('lastRoleRequestId' in data) || data.lastRoleRequestId == null || isValidId(data.lastRoleRequestId)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRoleRequest(data) {
+      return data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             (!('senderPhotoBase64' in data) || data.senderPhotoBase64 == null || isValidPhotoBase64(data.senderPhotoBase64)) &&
+             data.receiverId is string && data.receiverId.size() >= 1 && data.receiverId.size() <= 128 &&
+             data.senderId != data.receiverId &&
+             (!('receiverName' in data) || data.receiverName == null || (data.receiverName is string && data.receiverName.size() <= 80)) &&
+             data.pairId is string && data.pairId == pairDocId(data.senderId, data.receiverId) &&
+             data.requestType in ['CONNECT', 'UPGRADE'] &&
+             (!('currentRole' in data) || data.currentRole == null || isValidRole(data.currentRole)) &&
+             isValidRole(data.requestedRole) &&
+             data.status in ['pending', 'accepted', 'declined'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isMutualRoleApproval(pairId, newRole, reqId) {
+      return isValidId(reqId) &&
+             getAfter(/databases/$(database)/documents/roleRequests/$(reqId)).data.status == 'accepted' &&
+             getAfter(/databases/$(database)/documents/roleRequests/$(reqId)).data.receiverId == request.auth.uid &&
+             getAfter(/databases/$(database)/documents/roleRequests/$(reqId)).data.pairId == pairId &&
+             getAfter(/databases/$(database)/documents/roleRequests/$(reqId)).data.requestedRole == newRole;
     }
 
     function isAllowedViewer(ownerUid, viewerUid) {
@@ -124,21 +161,56 @@ service cloud.firestore {
              (viewers.size() < 10 || isAllowedViewer(ownerUid, viewers[9]));
     }
 
+    function isValidOptStr(data, field, maxLen) {
+      return data.get(field, null) == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
     function isValidTaskItem(data) {
-      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
-             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+      return data.ownerUid is string && data.ownerUid.size() <= 128 &&
+             data.createdByUid is string && data.createdByUid.size() <= 128 &&
              data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 80 &&
              data.viewerUids is list && data.viewerUids.size() >= 1 && data.viewerUids.size() <= 10 &&
              data.ownerUid in data.viewerUids &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
-             (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 400)) &&
+             isValidOptStr(data, 'notes', 400) &&
              data.category in ['GENERAL', 'WORKOUT', 'STUDY'] &&
              isValidDateKey(data.dateKey) &&
              data.status in ['PENDING', 'COMPLETED', 'MISSED', 'PENDING_APPROVAL', 'REJECTED'] &&
              data.targetMinutes is int && data.targetMinutes >= 0 && data.targetMinutes <= 600 &&
-             (!('missedReason' in data) || data.missedReason == null || (data.missedReason is string && data.missedReason.size() <= 160)) &&
-             (!('reminderType' in data) || data.reminderType == null || data.reminderType in ['NOTIFICATION', 'ALARM']) &&
-             (!('reminderTime' in data) || data.reminderTime == null || (data.reminderTime is string && data.reminderTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))) &&
+             isValidOptStr(data, 'missedReason', 160) &&
+             (data.get('reminderType', null) == null || data.reminderType in ['NOTIFICATION', 'ALARM']) &&
+             (data.get('reminderTime', null) == null || (data.reminderTime is string && data.reminderTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))) &&
+             (!('reminderTimes' in data) || data.reminderTimes == null || isValidReminderTimes(data.reminderTimes)) &&
+             (!('reminderRepeatCount' in data) || data.reminderRepeatCount == null || (data.reminderRepeatCount is int && data.reminderRepeatCount >= 1 && data.reminderRepeatCount <= 10)) &&
+             (!('reminderActive' in data) || data.reminderActive == null || data.reminderActive is bool) &&
+             (!('reminderSkippedDate' in data) || data.reminderSkippedDate == null || isValidDateKey(data.reminderSkippedDate)) &&
+             (data.get('visibility', null) == null || data.visibility in ['PRIVATE', 'SHARE', 'INVITE']) &&
+             (!('sharedWithIds' in data) || data.sharedWithIds == null || (data.sharedWithIds is list && data.sharedWithIds.size() <= 9 && (data.sharedWithIds.size() == 0 || data.sharedWithIds[0] is string))) &&
+             isValidOptStr(data, 'jointGroupId', 128) &&
+             isValidOptStr(data, 'jointPartnerUid', 128) &&
+             isValidOptStr(data, 'jointPartnerName', 80) &&
+             (data.get('scheduleType', null) == null || data.scheduleType in ['Today', 'Tomorrow', 'Everyday']) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTaskInvite(data) {
+      return data.taskTitle is string && data.taskTitle.size() >= 1 && data.taskTitle.size() <= 140 &&
+             (!('taskNotes' in data) || data.taskNotes == null || (data.taskNotes is string && data.taskNotes.size() <= 400)) &&
+             (!('category' in data) || data.category in ['GENERAL', 'WORKOUT', 'STUDY']) &&
+             data.scheduleType in ['Today', 'Tomorrow', 'Everyday'] &&
+             (!('dateKey' in data) || isValidDateKey(data.dateKey)) &&
+             (!('time' in data) || data.time == null || (data.time is string && data.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))) &&
+             (!('targetMinutes' in data) || (data.targetMinutes is int && data.targetMinutes >= 0 && data.targetMinutes <= 600)) &&
+             (!('reminderType' in data) || data.reminderType in ['NOTIFICATION', 'ALARM']) &&
+             data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             data.receiverId is string && data.receiverId.size() >= 1 && data.receiverId.size() <= 128 &&
+             data.senderId != data.receiverId &&
+             (!('receiverName' in data) || data.receiverName == null || (data.receiverName is string && data.receiverName.size() <= 80)) &&
+             data.status in ['pending', 'accepted', 'declined'] &&
+             data.originalTaskId is string && data.originalTaskId.size() >= 1 && data.originalTaskId.size() <= 128 &&
+             data.jointGroupId is string && data.jointGroupId.size() >= 1 && data.jointGroupId.size() <= 128 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -154,6 +226,50 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidChatTheme(val) {
+      return val in ['GREEN_GLASS', 'OCEAN_BLUE', 'MIDNIGHT_PURPLE', 'WARM_AMBER', 'STEALTH_DARK'];
+    }
+
+    function isValidDisappearingMode(val) {
+      return val in ['OFF', 'HOURS_24', 'VANISH'];
+    }
+
+    function isValidChatMessageType(val) {
+      return val in ['TEXT', 'SYSTEM_MODE_CHANGE', 'SYSTEM_SCREENSHOT_ALERT'];
+    }
+
+    function isPartnerChatMember(chatId) {
+      return isSignedIn() &&
+             isValidId(chatId) &&
+             exists(/databases/$(database)/documents/partnerLinks/$(chatId)) &&
+             request.auth.uid in get(/databases/$(database)/documents/partnerLinks/$(chatId)).data.memberUids &&
+             get(/databases/$(database)/documents/partnerLinks/$(chatId)).data.get('role', 'PARTNER') == 'PARTNER';
+    }
+
+    function isValidChatMetadata(chatId, data) {
+      return data.chatId == chatId &&
+             data.memberUids is list && data.memberUids.size() == 2 &&
+             data.memberUids[0] is string && data.memberUids[1] is string &&
+             data.memberUids[0] < data.memberUids[1] &&
+             chatId == pairDocId(data.memberUids[0], data.memberUids[1]) &&
+             isValidChatTheme(data.theme) &&
+             isValidDisappearingMode(data.disappearingMode) &&
+             (!('updatedByUid' in data) || data.updatedByUid == null || (data.updatedByUid is string && data.updatedByUid.size() <= 128)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatMessage(data) {
+      return data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+             isValidChatMessageType(data.messageType) &&
+             isValidDisappearingMode(data.disappearingMode) &&
+             (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp) &&
+             (!('seenByUids' in data) || data.seenByUids == null || isValidStringList(data.seenByUids, 2)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
     // --- 1. Private User Profile (/users/{userId}) ---
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
@@ -163,7 +279,7 @@ service cloud.firestore {
                        isOwner(userId) &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'displayName', 'inviteCode', 'reminderEnabled', 'reminderHour', 'reminderMinute', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'photoBase64', 'age', 'gender', 'profileCompleted', 'inviteCode', 'partnerUid', 'partnerName', 'reminderEnabled', 'reminderHour', 'reminderMinute', 'reminderTimes', 'themePreset', 'darkModePref', 'frostedGlassEnabled', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'photoBase64', 'age', 'gender', 'profileCompleted', 'inviteCode', 'friendCode', 'partnerCode', 'partnerUid', 'partnerName', 'reminderEnabled', 'reminderHour', 'reminderMinute', 'reminderTimes', 'themePreset', 'darkModePref', 'frostedGlassEnabled', 'createdAt', 'updatedAt']) &&
                        isValidUserProfile(incoming());
 
       allow update: if isValidId(userId) &&
@@ -171,7 +287,7 @@ service cloud.firestore {
                        isValidUserProfile(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'photoBase64', 'age', 'gender', 'profileCompleted', 'inviteCode', 'partnerUid', 'partnerName', 'reminderEnabled', 'reminderHour', 'reminderMinute', 'reminderTimes', 'themePreset', 'darkModePref', 'frostedGlassEnabled', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'photoBase64', 'age', 'gender', 'profileCompleted', 'inviteCode', 'friendCode', 'partnerCode', 'partnerUid', 'partnerName', 'reminderEnabled', 'reminderHour', 'reminderMinute', 'reminderTimes', 'themePreset', 'darkModePref', 'frostedGlassEnabled', 'updatedAt']);
 
       allow delete: if isValidId(userId) && isOwner(userId);
     }
@@ -186,7 +302,7 @@ service cloud.firestore {
                        incoming().code == code &&
                        incoming().ownerUid == request.auth.uid &&
                        incoming().keys().hasAll(['code', 'ownerUid', 'ownerName', 'createdAt']) &&
-                       incoming().keys().hasOnly(['code', 'ownerUid', 'ownerName', 'createdAt']) &&
+                       incoming().keys().hasOnly(['code', 'ownerUid', 'ownerName', 'role', 'createdAt']) &&
                        isValidInviteCodeDoc(incoming());
 
       allow update: if isSignedIn() &&
@@ -196,7 +312,7 @@ service cloud.firestore {
                        incoming().ownerUid == existing().ownerUid &&
                        incoming().createdAt == existing().createdAt &&
                        isValidInviteCodeDoc(incoming()) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['ownerName']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'role']);
 
       allow delete: if isSignedIn() && isValidInviteCode(code) && existing().ownerUid == request.auth.uid;
     }
@@ -212,7 +328,11 @@ service cloud.firestore {
                        pairId == pairDocId(incoming().userAUid, incoming().userBUid) &&
                        request.auth.uid in incoming().memberUids &&
                        incoming().keys().hasAll(['memberUids', 'userAUid', 'userAName', 'userBUid', 'userBName', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['memberUids', 'userAUid', 'userAName', 'userAPhotoBase64', 'userBUid', 'userBName', 'userBPhotoBase64', 'createdAt', 'updatedAt']);
+                       incoming().keys().hasOnly(['memberUids', 'userAUid', 'userAName', 'userAPhotoBase64', 'userBUid', 'userBName', 'userBPhotoBase64', 'role', 'lastRoleRequestId', 'createdAt', 'updatedAt']) &&
+                       (
+                         !('lastRoleRequestId' in incoming()) ||
+                         isMutualRoleApproval(pairId, incoming().get('role', 'PARTNER'), incoming().lastRoleRequestId)
+                       );
 
       allow update: if isSignedIn() &&
                        isValidId(pairId) &&
@@ -222,7 +342,14 @@ service cloud.firestore {
                        incoming().userBUid == existing().userBUid &&
                        incoming().memberUids == existing().memberUids &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['userAName', 'userAPhotoBase64', 'userBName', 'userBPhotoBase64', 'updatedAt']);
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly(['userAName', 'userAPhotoBase64', 'userBName', 'userBPhotoBase64', 'updatedAt']) ||
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['role', 'lastRoleRequestId', 'updatedAt']) &&
+                           'lastRoleRequestId' in incoming() &&
+                           isMutualRoleApproval(pairId, incoming().role, incoming().lastRoleRequestId)
+                         )
+                       );
 
       allow delete: if isSignedIn() && isValidId(pairId) && request.auth.uid in existing().memberUids;
     }
@@ -238,7 +365,7 @@ service cloud.firestore {
                        incoming().createdByUid == request.auth.uid &&
                        request.auth.uid in incoming().viewerUids &&
                        incoming().keys().hasAll(['ownerUid', 'createdByUid', 'createdByName', 'viewerUids', 'title', 'category', 'dateKey', 'status', 'targetMinutes', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['ownerUid', 'createdByUid', 'createdByName', 'viewerUids', 'title', 'notes', 'category', 'dateKey', 'status', 'targetMinutes', 'missedReason', 'reminderType', 'reminderTime', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'createdByUid', 'createdByName', 'viewerUids', 'title', 'notes', 'category', 'dateKey', 'status', 'targetMinutes', 'missedReason', 'reminderType', 'reminderTime', 'reminderTimes', 'reminderRepeatCount', 'reminderActive', 'reminderSkippedDate', 'visibility', 'sharedWithIds', 'jointGroupId', 'jointPartnerUid', 'jointPartnerName', 'scheduleType', 'createdAt', 'updatedAt']) &&
                        (
                          (incoming().ownerUid == request.auth.uid &&
                           incoming().status in ['PENDING', 'COMPLETED', 'MISSED'] &&
@@ -251,14 +378,14 @@ service cloud.firestore {
 
       allow update: if isSignedIn() &&
                        isValidId(taskId) &&
-                       isValidTaskItem(incoming()) &&
                        incoming().ownerUid == existing().ownerUid &&
                        incoming().createdByUid == existing().createdByUid &&
                        incoming().createdByName == existing().createdByName &&
                        incoming().createdAt == existing().createdAt &&
                        (
                          (request.auth.uid == existing().ownerUid &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'notes', 'category', 'dateKey', 'status', 'targetMinutes', 'missedReason', 'reminderType', 'reminderTime', 'viewerUids', 'updatedAt']) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'notes', 'category', 'dateKey', 'status', 'targetMinutes', 'missedReason', 'reminderType', 'reminderTime', 'reminderTimes', 'reminderRepeatCount', 'reminderActive', 'reminderSkippedDate', 'visibility', 'sharedWithIds', 'jointGroupId', 'jointPartnerUid', 'jointPartnerName', 'scheduleType', 'viewerUids', 'updatedAt']) &&
+                          isValidTaskItem(incoming()) &&
                           (
                             !incoming().diff(existing()).affectedKeys().hasAny(['viewerUids']) ||
                             (existing().createdByUid == existing().ownerUid && allViewersAllowed(existing().ownerUid, incoming().viewerUids)) ||
@@ -268,7 +395,8 @@ service cloud.firestore {
                          (request.auth.uid == existing().createdByUid &&
                           request.auth.uid != existing().ownerUid &&
                           existing().status == 'PENDING_APPROVAL' &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'notes', 'category', 'dateKey', 'targetMinutes', 'updatedAt']))
+                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'notes', 'category', 'dateKey', 'targetMinutes', 'updatedAt']) &&
+                          isValidTaskItem(incoming()))
                        );
 
       allow delete: if isSignedIn() &&
@@ -297,6 +425,137 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly(['summary', 'easyTasks', 'needsWork', 'tips', 'completionRate', 'updatedAt']);
 
       allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // --- 6. Remote In-App Update Config (/app_config/update) ---
+    match /app_config/update {
+      allow get: if true;
+      allow list: if false;
+      allow write: if false;
+    }
+
+    // --- 7. Task Invites (/taskInvites/{inviteId}) ---
+    match /taskInvites/{inviteId} {
+      allow get: if isSignedIn() &&
+                    isValidId(inviteId) &&
+                    (request.auth.uid == existing().senderId || request.auth.uid == existing().receiverId);
+      allow list: if isSignedIn() &&
+                     (request.auth.uid == existing().senderId || request.auth.uid == existing().receiverId);
+
+      allow create: if isSignedIn() &&
+                       isValidId(inviteId) &&
+                       isValidTaskInvite(incoming()) &&
+                       incoming().senderId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().keys().hasAll(['taskTitle', 'scheduleType', 'senderId', 'senderName', 'receiverId', 'status', 'originalTaskId', 'jointGroupId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['taskTitle', 'taskNotes', 'category', 'scheduleType', 'dateKey', 'time', 'targetMinutes', 'reminderType', 'senderId', 'senderName', 'receiverId', 'receiverName', 'status', 'originalTaskId', 'jointGroupId', 'createdAt', 'updatedAt']) &&
+                       exists(/databases/$(database)/documents/partnerLinks/$(pairDocId(incoming().senderId, incoming().receiverId)));
+
+      allow update: if isSignedIn() &&
+                       isValidId(inviteId) &&
+                       isValidTaskInvite(incoming()) &&
+                       request.auth.uid == existing().receiverId &&
+                       existing().status == 'pending' &&
+                       incoming().status in ['accepted', 'declined'] &&
+                       incoming().senderId == existing().senderId &&
+                       incoming().receiverId == existing().receiverId &&
+                       incoming().taskTitle == existing().taskTitle &&
+                       incoming().scheduleType == existing().scheduleType &&
+                       incoming().originalTaskId == existing().originalTaskId &&
+                       incoming().jointGroupId == existing().jointGroupId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'receiverName', 'updatedAt']);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(inviteId) &&
+                       (request.auth.uid == existing().senderId || request.auth.uid == existing().receiverId);
+    }
+
+    // --- 8. Connection & Role Upgrade Requests (/roleRequests/{requestId}) ---
+    match /roleRequests/{requestId} {
+      allow get: if isSignedIn() &&
+                    isValidId(requestId) &&
+                    (request.auth.uid == existing().senderId || request.auth.uid == existing().receiverId);
+      allow list: if isSignedIn() &&
+                     (request.auth.uid == existing().senderId || request.auth.uid == existing().receiverId);
+
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       isValidRoleRequest(incoming()) &&
+                       incoming().senderId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().keys().hasAll(['senderId', 'senderName', 'receiverId', 'pairId', 'requestType', 'requestedRole', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['senderId', 'senderName', 'senderPhotoBase64', 'receiverId', 'receiverName', 'pairId', 'requestType', 'currentRole', 'requestedRole', 'status', 'createdAt', 'updatedAt']) &&
+                       (
+                         incoming().requestType == 'CONNECT' ||
+                         (incoming().requestType == 'UPGRADE' &&
+                          exists(/databases/$(database)/documents/partnerLinks/$(incoming().pairId)))
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       isValidRoleRequest(incoming()) &&
+                       request.auth.uid == existing().receiverId &&
+                       existing().status == 'pending' &&
+                       incoming().status in ['accepted', 'declined'] &&
+                       incoming().senderId == existing().senderId &&
+                       incoming().receiverId == existing().receiverId &&
+                       incoming().pairId == existing().pairId &&
+                       incoming().requestType == existing().requestType &&
+                       incoming().requestedRole == existing().requestedRole &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'receiverName', 'updatedAt']);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       (request.auth.uid == existing().senderId || request.auth.uid == existing().receiverId);
+    }
+
+    // --- 9. 1-to-1 Partner Chat (/chats/{chatId} & messages subcollection) ---
+    match /chats/{chatId} {
+      allow get: if isPartnerChatMember(chatId);
+      allow list: if false;
+
+      allow create: if isPartnerChatMember(chatId) &&
+                       isValidChatMetadata(chatId, incoming()) &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().keys().hasAll(['chatId', 'memberUids', 'theme', 'disappearingMode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['chatId', 'memberUids', 'theme', 'disappearingMode', 'updatedByUid', 'createdAt', 'updatedAt']);
+
+      allow update: if isPartnerChatMember(chatId) &&
+                       isValidChatMetadata(chatId, incoming()) &&
+                       incoming().chatId == existing().chatId &&
+                       incoming().memberUids == existing().memberUids &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'disappearingMode', 'updatedByUid', 'updatedAt']);
+
+      allow delete: if isPartnerChatMember(chatId);
+
+      match /messages/{messageId} {
+        allow get, list: if isPartnerChatMember(chatId);
+
+        allow create: if isPartnerChatMember(chatId) &&
+                         isValidId(messageId) &&
+                         isValidChatMessage(incoming()) &&
+                         incoming().senderId == request.auth.uid &&
+                         incoming().keys().hasAll(['senderId', 'senderName', 'text', 'messageType', 'disappearingMode', 'createdAt']) &&
+                         incoming().keys().hasOnly(['senderId', 'senderName', 'text', 'messageType', 'disappearingMode', 'expiresAt', 'seenByUids', 'createdAt']);
+
+        allow update: if isPartnerChatMember(chatId) &&
+                         isValidId(messageId) &&
+                         incoming().senderId == existing().senderId &&
+                         incoming().senderName == existing().senderName &&
+                         incoming().text == existing().text &&
+                         incoming().messageType == existing().messageType &&
+                         incoming().disappearingMode == existing().disappearingMode &&
+                         incoming().get('expiresAt', null) == existing().get('expiresAt', null) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['seenByUids']) &&
+                         isValidStringList(incoming().seenByUids, 2) &&
+                         request.auth.uid in incoming().seenByUids;
+
+        allow delete: if isPartnerChatMember(chatId) && isValidId(messageId);
+      }
     }
   }
 }

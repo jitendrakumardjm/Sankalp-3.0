@@ -300,4 +300,195 @@ object HindiStrings : AppStrings {
     override val cdLoginHero = "संकल्प दैनिक टास्क ट्रैकर इलस्ट्रेशन"
     override val cdPartnerSync = "पार्टनर सिंक इलस्ट्रेशन"
     override val cdAppLogo = "संकल्प ऐप लोगो"
+    override val updateDialogTitle = "नया अपडेट उपलब्ध है"
+    override val updateDialogForceTitle = "अपडेट ज़रूरी है"
+    override val updateVersionBadge = { name: String -> "वर्ज़न $name" }
+    override val updateCurrentVersionMeta = { current: String -> "मौजूदा: v$current" }
+    override val updateDefaultMessage = "संकल्प का नया वर्ज़न नए सुधारों और बग फिक्स के साथ तैयार है।"
+    override val updateNowBtn = "अभी अपडेट करें"
+    override val updateLaterBtn = "बाद में"
+    override val cdUpdateIcon = "ऐप अपडेट आइकन"
+    override val visibilityLabel = "टास्क दृश्यता (Visibility)"
+    override val visibilityPrivate = "प्राइवेट"
+    override val visibilityShare = "शेयर"
+    override val visibilityInvite = "इनवाइट"
+    override val visibilityPrivateHint = "सिर्फ आपको ही दिखाई देगा।"
+    override val visibilityShareHint = "जुड़े पार्टनर देख व रिमाइंडर भेज सकते हैं (उनकी लिस्ट में नहीं जुड़ेगा)।"
+    override val visibilityInviteHint = "पार्टनर को यही टास्क साथ करने के लिए आमंत्रित करें।"
+    override val scheduleLabel = "शेड्यूल"
+    override val scheduleToday = "आज"
+    override val scheduleTomorrow = "कल"
+    override val scheduleEveryday = "रोज़ाना"
+    override val invitePartnerPickerLabel = "पार्टनर चुनें"
+    override val inviteNoLinkedPartnerHint = "जॉइंट टास्क इनवाइट भेजने के लिए पहले पार्टनर टैब में पार्टनर लिंक करें।"
+    override val invitePickPartnerError = "कृपया इनवाइट करने के लिए एक पार्टनर चुनें।"
+    override val incomingTaskInvitesHeader: (Int) -> String = { count -> "टास्क इनवाइट ($count)" }
+    override val incomingTaskInviteTitle: (String) -> String = { name -> "$name ने आपको यह टास्क साथ करने का न्योता दिया" }
+    override val jointTaskBadge: (String) -> String = { name -> "$name के साथ" }
+    override val jointStatusYou = "आप"
+    override val jointStatusWaiting = "बाकी"
+    override val snackInviteSent = "टास्क इनवाइट भेज दिया गया! पार्टनर की पुष्टि का इंतज़ार है।"
+    override val snackInviteAccepted = "जॉइंट टास्क स्वीकार होकर आपकी लिस्ट में जुड़ गया!"
+    override val snackInviteDeclined = "टास्क इनवाइट अस्वीकार कर दिया गया।"
+    override val snackInviteAcceptedBy: (String) -> String = { name -> "$name ने आपका टास्क इनवाइट स्वीकार कर लिया!" }
+    override val cdVisibilityPrivate = "प्राइवेट टास्क"
+    override val cdVisibilityShare = "पार्टनर के साथ शेयर किया गया"
+    override val cdVisibilityInvite = "जॉइंट टास्क इनवाइट"
+    override val cdJointTask = "जॉइंट टास्क"
+    override val linkGmailBtn = "Google से जुड़ें / Gmail लिंक करें"
+    override val linkGmailCompactHint = "साइन आउट किए बिना आपके लोकल टास्क सुरक्षित रूप से सिंक होंगे।"
+    override val snackLocalTasksSynced: (Int) -> String = { count ->
+        "$count लोकल टास्क आपके Gmail अकाउंट में सिंक हो गए!"
+    }
+    override val avatarPickerTitle = "या कार्टून अवतार चुनें"
+    override val avatarChooseGalleryBtn = "गैलरी से चुनें"
+    override val avatarMaleGroupLabel = "मेल"
+    override val avatarFemaleGroupLabel = "फ़ीमेल"
+    override val avatarDefaultBadge = "वैकल्पिक • बदलने के लिए टैप करें"
+    override val profileUsernameLabel = "यूज़रनेम"
+    override val accountSwitchOfflineNote = "ऑफ़लाइन / गेस्ट मोड चालू है"
+    // Connection Roles, Upgrade Requests & Role Codes
+    override val roleFriend = "फ़्रेंड"
+    override val rolePartner = "पार्टनर"
+    override val roleFriendDesc = "शेयर टास्क, टास्क इनवाइट व रिमाइंडर (चैट नहीं)"
+    override val rolePartnerDesc = "पूरा एक्सेस: शेयर, इनवाइट, रिमाइंडर व चैट"
+    override val roleCodesTitle = "आपके 2 रोल इनवाइट कोड"
+    override val roleCodesSubtitle = "सही कोड शेयर करें — कोई भी कनेक्शन या अपग्रेड आपकी मंजूरी के बिना लागू नहीं होगा।"
+    override val roleFriendCodeLabel = "फ़्रेंड कोड"
+    override val rolePartnerCodeLabel = "पार्टनर कोड"
+    override val roleCodeShareMessage: (String, String) -> String = { role, code ->
+        "संकल्प ऐप पर मुझसे $role के रूप में जुड़ें! इनवाइट कोड: $code"
+    }
+    override val roleUpgradeBtn: (String) -> String = { role -> "$role अपग्रेड अनुरोध" }
+    override val roleUpgradePendingBadge: (String) -> String = { role -> "$role बाकी" }
+    override val roleConnectRequestSent: (String, String) -> String = { name, role ->
+        "$name को $role अनुरोध भेजा गया! स्वीकृति का इंतज़ार है।"
+    }
+    override val roleUpgradeRequestSent: (String, String) -> String = { name, role ->
+        "$name को $role अपग्रेड अनुरोध भेजा गया!"
+    }
+    override val roleRequestAccepted: (String, String) -> String = { name, role ->
+        "$name अब आपके $role के रूप में जुड़ गए!"
+    }
+    override val roleRequestDeclined = "अनुरोध अस्वीकार किया गया। पुराना रोल सुरक्षित है।"
+    override val roleIncomingConnectTitle: (String, String) -> String = { name, role ->
+        "$name आपसे $role के रूप में जुड़ना चाहते हैं"
+    }
+    override val roleIncomingUpgradeTitle: (String, String, String) -> String = { name, from, to ->
+        "$name ने अपग्रेड अनुरोध भेजा: $from → $to"
+    }
+    override val roleIncomingAcceptedNotice: (String, String) -> String = { name, role ->
+        "$name ने आपका $role अनुरोध स्वीकार कर लिया!"
+    }
+    override val roleViewOnlyFriendNote = "फ़्रेंड एक्सेस: शेयर टास्क, जॉइंट इनवाइट व रिमाइंडर। चैट के लिए पार्टनर अपग्रेड अनुरोध भेजें।"
+    override val roleFullPartnerNote = "पूरा पार्टनर एक्सेस सक्रिय है (1-टू-1 चैट सहित)।"
+    override val roleSendRequestBtn = "अनुरोध भेजें"
+    override val roleCodeRotated: (String, String) -> String = { role, code ->
+        "नया $role कोड तैयार: $code"
+    }
+    override val roleConnectionsHeader: (Int) -> String = { count -> "कनेक्शन ($count)" }
+    override val roleEnterCodeSubtitle = "अनुरोध भेजने के लिए फ़्रेंड या पार्टनर कोड डालें। सामने वाला 'स्वीकार करें' दबाने पर ही जुड़ेगा।"
+    override val roleFriendHintShort = "चैट नहीं"
+    // Notification Center (Header Bell Icon)
+    override val notificationsTitle = "नोटिफ़िकेशन"
+    override val notificationsMarkAllRead = "सभी पढ़ा हुआ चिह्नित करें"
+    override val notificationsEmptyTitle = "सब अपडेटेड है!"
+    override val notificationsEmptySubtitle = "कनेक्शन अनुरोध, टास्क इनवाइट और बाकी रिमाइंडर यहाँ दिखेंगे।"
+    override val notificationsSectionRequests: (Int) -> String = { count -> "कनेक्शन व रोल अनुरोध ($count)" }
+    override val notificationsSectionInvites: (Int) -> String = { count -> "जॉइंट टास्क इनवाइट ($count)" }
+    override val notificationsSectionReminders: (Int) -> String = { count -> "टास्क रिमाइंडर ($count)" }
+    override val notificationReminderText: (String) -> String = { title ->
+        "रिमाइंडर: आपका टास्क '$title' अभी बाकी है!"
+    }
+    override val cdNotificationsBell = "नोटिफ़िकेशन"
+    override val snackAllNotificationsRead = "सभी नोटिफ़िकेशन पढ़े हुए चिह्नित किए गए।"
+    // Granular Per-Task Recipient Selection
+    override val shareRecipientsLabel = "चुनें कि यह टास्क किसे दिखे"
+    override val inviteRecipientsLabel = "इनवाइट के लिए फ़्रेंड / पार्टनर चुनें"
+    override val recipientSelectAll = "सभी"
+    override val recipientClear = "साफ़ करें"
+    override val recipientNoConnectionsHint = "टास्क शेयर करने के लिए पहले पार्टनर टैब में किसी से जुड़ें।"
+    override val recipientSelectedCount: (Int) -> String = { count -> "$count चुने गए" }
+    override val recipientPickOneShareError = "शेयर करने के लिए कम से कम एक व्यक्ति चुनें या प्राइवेट रखें।"
+    override val recipientPickOneInviteError = "इनवाइट करने के लिए कम से कम एक फ़्रेंड या पार्टनर चुनें।"
+    // 1-to-1 Partner Chat, Themes, Disappearing Messages & Screenshot Alert
+    override val openChatBtn = "चैट"
+    override val chatSubtitleOnline = "प्राइवेट पार्टनर चैट"
+    override val chatInputPlaceholder = "मैसेज लिखें..."
+    override val chatSendCd = "मैसेज भेजें"
+    override val chatMenuCd = "चैट सेटिंग्स"
+    override val chatThemeCd = "चैट थीम"
+    override val chatEmptyTitle: (String) -> String = { name -> "$name से बातचीत शुरू करें" }
+    override val chatEmptySubtitle = "लिक्विड ग्लास थीम और डिसअपीयरिंग मोड के साथ सुरक्षित प्राइवेट चैट।"
+    override val chatQuickPrompts = listOf("आज का टारगेट पूरा करें!", "रिमाइंडर: समय पर करें", "बहुत अच्छा कर रहे हो!", "वर्कआउट के लिए तैयार?")
+    override val chatThemePickerTitle = "चैट थीम"
+    override val chatThemePickerSubtitle = "दोनों पार्टनर के लिए तुरंत सिंक होती है"
+    override val chatThemeGreenGlass = "डिफ़ॉल्ट ग्रीन ग्लास"
+    override val chatThemeOceanBlue = "ओशन ब्लू"
+    override val chatThemeMidnightPurple = "मिडनाइट पर्पल"
+    override val chatThemeWarmAmber = "वॉर्म एम्बर"
+    override val chatThemeStealthDark = "स्टेल्थ मैट डार्क"
+    override val chatDisappearingTitle = "डिसअपीयरिंग मैसेज"
+    override val chatDisappearingSubtitle = "चुनें कि नए मैसेज कितनी देर दिखें"
+    override val chatModeOffTitle = "ऑफ़ (मैसेज सुरक्षित रखें)"
+    override val chatModeOffDesc = "मैसेज सामान्य रूप से सेव रहते हैं।"
+    override val chatMode24hTitle = "24 घंटे"
+    override val chatMode24hDesc = "मैसेज भेजने के 24 घंटे बाद अपने आप हट जाते हैं।"
+    override val chatModeVanishTitle = "ऑटो / वैनिश मोड"
+    override val chatModeVanishDesc = "मैसेज पढ़ने के बाद चैट बंद करते ही गायब हो जाते हैं।"
+    override val chatModeOffBadge = "ऑफ़"
+    override val chatMode24hBadge = "24घं"
+    override val chatModeVanishBadge = "वैनिश"
+    override val chatNoticeModeOff = "डिसअपीयरिंग मैसेज बंद किए गए"
+    override val chatNoticeMode24h = "डिसअपीयरिंग मैसेज 24 घंटे पर सेट किए गए"
+    override val chatNoticeModeVanish = "वैनिश मोड चालू — पढ़ने के बाद मैसेज हट जाएंगे"
+    override val chatScreenshotAlertText: (String) -> String = { name ->
+        "$name ने स्क्रीनशॉट लिया हो सकता है।"
+    }
+    override val chatScreenshotToast = "स्क्रीनशॉट का पता चला — चैट में अलर्ट भेजा गया।"
+    override val chatBlockScreenshotsTitle = "स्क्रीनशॉट ब्लॉक करें"
+    override val chatBlockScreenshotsSubtitle = "इस चैट पर स्क्रीनशॉट व स्क्रीन रिकॉर्डिंग रोकें (FLAG_SECURE)"
+    override val chatBlockScreenshotsOnToast = "इस चैट में स्क्रीनशॉट ब्लॉक किए गए।"
+    override val chatBlockScreenshotsOffToast = "स्क्रीनशॉट की अनुमति फिर से दी गई।"
+    override val chatVanishExitNote = "चैट बंद करने पर पढ़े गए वैनिश मैसेज हट जाएंगे।"
+    override val chatSeenLabel = "देखा गया"
+    override val chatMessageSentError = "मैसेज भेजा नहीं जा सका। कनेक्शन जांचें।"
+    // Task form, Yesterday/Today summary, Profile analysis cards, Reminders manager, Partner detail
+    override val yesterdayEmptyMessage = "क्षमा करें, आपने कल कोई टास्क नहीं जोड़ा था।"
+    override val summaryTotalTasks = "कुल टास्क"
+    override val summaryCompleted = "पूरे हुए"
+    override val summaryPending = "बाकी"
+    override val summaryMissed = "छूटे हुए"
+    override val schedulePickDate = "तारीख चुनें"
+    override val scheduleCustomDateLabel: (String) -> String = { date -> "तारीख: $date" }
+    override val taskReminderToggleTitle = "रिमाइंडर"
+    override val taskAlarmToggleTitle = "अलार्म"
+    override val taskReminderTimesLabel = "रिमाइंडर समय"
+    override val taskAddReminderTimeBtn = "समय जोड़ें"
+    override val taskRepeatCountLabel = "दोहराव संख्या"
+    override val taskRepeatCountValue: (Int) -> String = { count -> if (count == 1) "1 बार" else "$count बार" }
+    override val taskTargetTimeMinutesLabel = "टारगेट समय (मिनटों में)"
+    override val taskTargetTimePlaceholder = "जैसे 30"
+    override val profileHistoryCardTitle = "हिस्ट्री और विश्लेषण"
+    override val profileHistoryCardSubtitle = "21-दिन हीटमैप, पूरा प्रतिशत और छूटे कारण"
+    override val profileAiCardTitle = "AI सारांश और सुझाव"
+    override val profileAiCardSubtitle = "स्मार्ट विश्लेषण, ताकत और उपयोगी टिप्स"
+    override val activeTaskRemindersTitle = "सक्रिय टास्क रिमाइंडर और अलार्म"
+    override val activeTaskRemindersEmpty = "अभी किसी टास्क पर रिमाइंडर या अलार्म सेट नहीं है।"
+    override val reminderSkipTodayBtn = "स्किप"
+    override val reminderSkippedTodayBadge = "आज स्किप"
+    override val reminderPausedBadge = "रुका हुआ"
+    override val reminderDeleteCd = "रिमाइंडर हटाएं"
+    override val reminderResumedSnack = "रिमाइंडर चालू किया गया।"
+    override val reminderPausedSnack = "रिमाइंडर रोका गया।"
+    override val reminderSkippedTodaySnack = "आज के लिए रिमाइंडर स्किप किया गया।"
+    override val reminderDeletedSnack = "टास्क से रिमाइंडर हटा दिया गया।"
+    override val reminderUpdateFailedSnack = "रिमाइंडर अपडेट नहीं हो सका।"
+    override val partnerListTitle = "आपका सर्कल"
+    override val partnerListEmptyHint = "फ़्रेंड या पार्टनर कोड दर्ज करके ऊपर से जुड़ें।"
+    override val partnerDetailSharedTasksTitle = "शेयर किए गए टास्क"
+    override val partnerDetailNoSharedTasks = "इस दिन के लिए कोई टास्क शेयर नहीं है।"
+    override val cdBack = "वापस"
+    override val taskRepeatBadge: (Int) -> String = { count -> "${count}x" }
+    override val taskMultipleTimesCount: (Int) -> String = { count -> "$count बार" }
 }

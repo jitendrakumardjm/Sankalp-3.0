@@ -50,6 +50,50 @@ enum class ReminderType(val raw: String) {
     }
 }
 
+enum class TaskVisibility(val raw: String) {
+    PRIVATE("PRIVATE"),
+    SHARE("SHARE"),
+    INVITE("INVITE");
+
+    companion object {
+        fun fromRaw(raw: String?): TaskVisibility =
+            entries.firstOrNull { it.raw == raw } ?: SHARE
+    }
+}
+
+enum class TaskScheduleType(val raw: String) {
+    TODAY("Today"),
+    TOMORROW("Tomorrow"),
+    EVERYDAY("Everyday");
+
+    companion object {
+        fun fromRaw(raw: String?): TaskScheduleType? =
+            entries.firstOrNull { it.raw.equals(raw, ignoreCase = true) }
+
+        fun fromDayFilter(day: DayFilter): TaskScheduleType = when (day) {
+            DayFilter.TOMORROW -> TOMORROW
+            else -> TODAY
+        }
+    }
+
+    fun toDateKey(): String = when (this) {
+        TODAY -> DateKeys.keyForOffset(0)
+        TOMORROW -> DateKeys.keyForOffset(1)
+        EVERYDAY -> DateKeys.keyForOffset(0)
+    }
+}
+
+enum class TaskInviteStatus(val raw: String) {
+    PENDING("pending"),
+    ACCEPTED("accepted"),
+    DECLINED("declined");
+
+    companion object {
+        fun fromRaw(raw: String?): TaskInviteStatus =
+            entries.firstOrNull { it.raw.equals(raw, ignoreCase = true) } ?: PENDING
+    }
+}
+
 enum class UserGender(val raw: String) {
     MALE("MALE"),
     FEMALE("FEMALE"),
@@ -58,6 +102,54 @@ enum class UserGender(val raw: String) {
     companion object {
         fun fromRaw(raw: String?): UserGender? =
             entries.firstOrNull { it.raw == raw }
+    }
+}
+
+enum class ConnectionRole(val raw: String, val tier: Int) {
+    FRIEND("FRIEND", 1),
+    PARTNER("PARTNER", 2);
+
+    val canSendInvites: Boolean get() = true
+    val canSendReminders: Boolean get() = true
+    val canChat: Boolean get() = this == PARTNER
+
+    fun nextUpgradeRole(): ConnectionRole? = when (this) {
+        FRIEND -> PARTNER
+        PARTNER -> null
+    }
+
+    fun availableUpgradeRoles(): List<ConnectionRole> =
+        entries.filter { it.tier > this.tier }
+
+    companion object {
+        fun fromRaw(raw: String?): ConnectionRole = when {
+            raw.equals("FRIEND", ignoreCase = true) -> FRIEND
+            // Safe migration: treat any previously saved Buddy connection as Friend.
+            raw.equals("BUDDY", ignoreCase = true) -> FRIEND
+            raw.equals("PARTNER", ignoreCase = true) -> PARTNER
+            else -> PARTNER
+        }
+    }
+}
+
+enum class RoleRequestType(val raw: String) {
+    CONNECT("CONNECT"),
+    UPGRADE("UPGRADE");
+
+    companion object {
+        fun fromRaw(raw: String?): RoleRequestType =
+            entries.firstOrNull { it.raw.equals(raw, ignoreCase = true) } ?: CONNECT
+    }
+}
+
+enum class RoleRequestStatus(val raw: String) {
+    PENDING("pending"),
+    ACCEPTED("accepted"),
+    DECLINED("declined");
+
+    companion object {
+        fun fromRaw(raw: String?): RoleRequestStatus =
+            entries.firstOrNull { it.raw.equals(raw, ignoreCase = true) } ?: PENDING
     }
 }
 
@@ -74,6 +166,8 @@ data class UserProfile(
     val gender: String? = null,
     val profileCompleted: Boolean = false,
     val inviteCode: String = "",
+    val friendCode: String? = null,
+    val partnerCode: String? = null,
     val partnerUid: String? = null,
     val partnerName: String? = null,
     val reminderEnabled: Boolean = true,
@@ -86,6 +180,11 @@ data class UserProfile(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
+    val effectivePartnerCode: String get() = partnerCode?.takeIf { it.isNotBlank() } ?: inviteCode
+    fun codeFor(role: ConnectionRole): String = when (role) {
+        ConnectionRole.FRIEND -> friendCode.orEmpty()
+        ConnectionRole.PARTNER -> effectivePartnerCode
+    }
     val parsedGender: UserGender? get() = UserGender.fromRaw(gender)
     /**
      * Returns sorted, deduplicated reminder times as "HH:mm".
@@ -159,8 +258,11 @@ data class InviteCodeDoc(
     val code: String = "",
     val ownerUid: String = "",
     val ownerName: String = "",
+    val role: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
-)
+) {
+    val parsedRole: ConnectionRole get() = ConnectionRole.fromRaw(role)
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -173,9 +275,13 @@ data class PartnerLink(
     val userBUid: String = "",
     val userBName: String = "",
     val userBPhotoBase64: String? = null,
+    val role: String? = null,
+    val lastRoleRequestId: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
+    val parsedRole: ConnectionRole get() = ConnectionRole.fromRaw(role)
+
     fun partnerUidFor(myUid: String): String? = when (myUid) {
         userAUid -> userBUid
         userBUid -> userAUid
@@ -203,6 +309,37 @@ data class PartnerLink(
 
 @Keep
 @IgnoreExtraProperties
+data class RoleRequest(
+    @DocumentId val id: String = "",
+    val senderId: String = "",
+    val senderName: String = "",
+    val senderPhotoBase64: String? = null,
+    val receiverId: String = "",
+    val receiverName: String? = null,
+    val pairId: String = "",
+    val requestType: String = RoleRequestType.CONNECT.raw,
+    val currentRole: String? = null,
+    val requestedRole: String = ConnectionRole.FRIEND.raw,
+    val status: String = RoleRequestStatus.PENDING.raw,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+) {
+    val parsedType: RoleRequestType get() = RoleRequestType.fromRaw(requestType)
+    val parsedCurrentRole: ConnectionRole? get() = currentRole?.let { ConnectionRole.fromRaw(it) }
+    val parsedRequestedRole: ConnectionRole get() = ConnectionRole.fromRaw(requestedRole)
+    val parsedStatus: RoleRequestStatus get() = RoleRequestStatus.fromRaw(status)
+}
+
+data class ConnectedPerson(
+    val linkId: String,
+    val uid: String,
+    val name: String,
+    val photoBase64: String?,
+    val role: ConnectionRole,
+)
+
+@Keep
+@IgnoreExtraProperties
 data class TaskItem(
     @DocumentId val id: String = "",
     val ownerUid: String = "",
@@ -218,13 +355,70 @@ data class TaskItem(
     val missedReason: String? = null,
     val reminderType: String = ReminderType.NOTIFICATION.raw,
     val reminderTime: String? = null,
+    val reminderTimes: List<String> = emptyList(),
+    val reminderRepeatCount: Long = 1L,
+    val reminderActive: Boolean = true,
+    val reminderSkippedDate: String? = null,
+    val visibility: String = TaskVisibility.SHARE.raw,
+    val sharedWithIds: List<String>? = null,
+    val jointGroupId: String? = null,
+    val jointPartnerUid: String? = null,
+    val jointPartnerName: String? = null,
+    val scheduleType: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
     val parsedCategory: TaskCategory get() = TaskCategory.fromRaw(category)
     val parsedStatus: TaskStatus get() = TaskStatus.fromRaw(status)
     val parsedReminderType: ReminderType get() = ReminderType.fromRaw(reminderType)
+    val parsedVisibility: TaskVisibility get() = TaskVisibility.fromRaw(visibility)
+    val parsedScheduleType: TaskScheduleType? get() = TaskScheduleType.fromRaw(scheduleType)
+    val isJointTask: Boolean get() = !jointGroupId.isNullOrBlank()
     val minutesInt: Int get() = targetMinutes.toInt().coerceIn(0, 600)
+    val repeatCountInt: Int get() = reminderRepeatCount.toInt().coerceIn(1, 10)
+
+    fun effectiveReminderTimes(): List<String> {
+        val cleaned = reminderTimes
+            .mapNotNull { ReminderTimeHelper.normalize(it) }
+            .distinct()
+            .sorted()
+            .take(ReminderTimeHelper.MAX_REMINDERS)
+        if (cleaned.isNotEmpty()) return cleaned
+        return listOfNotNull(reminderTime?.let { ReminderTimeHelper.normalize(it) })
+    }
+
+    fun hasScheduledReminder(): Boolean = effectiveReminderTimes().isNotEmpty()
+
+    fun isSkippedOn(dateKey: String): Boolean = reminderSkippedDate == dateKey
+}
+
+@Keep
+@IgnoreExtraProperties
+data class TaskInvite(
+    @DocumentId val id: String = "",
+    val taskTitle: String = "",
+    val taskNotes: String? = null,
+    val category: String = TaskCategory.GENERAL.raw,
+    val scheduleType: String = TaskScheduleType.TODAY.raw,
+    val dateKey: String = DateKeys.today(),
+    val time: String? = null,
+    val targetMinutes: Long = 0L,
+    val reminderType: String = ReminderType.NOTIFICATION.raw,
+    val senderId: String = "",
+    val senderName: String = "",
+    val receiverId: String = "",
+    val receiverName: String? = null,
+    val status: String = TaskInviteStatus.PENDING.raw,
+    val originalTaskId: String = "",
+    val jointGroupId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+) {
+    val parsedStatus: TaskInviteStatus get() = TaskInviteStatus.fromRaw(status)
+    val parsedCategory: TaskCategory get() = TaskCategory.fromRaw(category)
+    val parsedReminderType: ReminderType get() = ReminderType.fromRaw(reminderType)
+    val parsedScheduleType: TaskScheduleType get() =
+        TaskScheduleType.fromRaw(scheduleType) ?: TaskScheduleType.TODAY
 }
 
 @Keep

@@ -281,8 +281,13 @@ fun ThemeAppearanceContent(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    DarkModePreference.entries.forEach { mode ->
+                    listOf(
+                        DarkModePreference.DARK,
+                        DarkModePreference.LIGHT,
+                        DarkModePreference.SYSTEM,
+                    ).forEach { mode ->
                         val selected = appearance.darkMode == mode
+                        val modeInteraction = remember { MutableInteractionSource() }
                         val icon = when (mode) {
                             DarkModePreference.SYSTEM -> Icons.Rounded.BrightnessAuto
                             DarkModePreference.LIGHT -> Icons.Rounded.LightMode
@@ -293,6 +298,7 @@ fun ThemeAppearanceContent(
                             onClick = {
                                 onAppearanceChange(appearance.copy(darkMode = mode), true)
                             },
+                            interactionSource = modeInteraction,
                             label = { Text(mode.localizedLabel(s)) },
                             leadingIcon = {
                                 Icon(
@@ -301,7 +307,9 @@ fun ThemeAppearanceContent(
                                     modifier = Modifier.size(16.dp),
                                 )
                             },
-                            modifier = Modifier.testTag("theme_mode_${mode.raw.lowercase()}"),
+                            modifier = Modifier
+                                .floatingPressScale(modeInteraction, pressedScale = 0.96f)
+                                .testTag("theme_mode_${mode.raw.lowercase()}"),
                         )
                     }
                 }

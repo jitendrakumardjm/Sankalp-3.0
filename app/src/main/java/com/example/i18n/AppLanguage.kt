@@ -4,9 +4,12 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.example.data.ConnectionRole
 import com.example.data.DayFilter
 import com.example.data.TaskCategory
+import com.example.data.TaskScheduleType
 import com.example.data.TaskStatus
+import com.example.data.TaskVisibility
 import com.example.data.UserGender
 import com.example.ui.theme.DarkModePreference
 import com.example.ui.theme.PosterPreset
@@ -336,6 +339,178 @@ interface AppStrings {
     val cdLoginHero: String
     val cdPartnerSync: String
     val cdAppLogo: String
+    // In-App Update modal
+    val updateDialogTitle: String
+    val updateDialogForceTitle: String
+    val updateVersionBadge: (String) -> String
+    val updateCurrentVersionMeta: (String) -> String
+    val updateDefaultMessage: String
+    val updateNowBtn: String
+    val updateLaterBtn: String
+    val cdUpdateIcon: String
+    // Task Visibility, Schedule & Co-op Task Invites
+    val visibilityLabel: String
+    val visibilityPrivate: String
+    val visibilityShare: String
+    val visibilityInvite: String
+    val visibilityPrivateHint: String
+    val visibilityShareHint: String
+    val visibilityInviteHint: String
+    val scheduleLabel: String
+    val scheduleToday: String
+    val scheduleTomorrow: String
+    val scheduleEveryday: String
+    val invitePartnerPickerLabel: String
+    val inviteNoLinkedPartnerHint: String
+    val invitePickPartnerError: String
+    val incomingTaskInvitesHeader: (Int) -> String
+    val incomingTaskInviteTitle: (String) -> String
+    val jointTaskBadge: (String) -> String
+    val jointStatusYou: String
+    val jointStatusWaiting: String
+    val snackInviteSent: String
+    val snackInviteAccepted: String
+    val snackInviteDeclined: String
+    val snackInviteAcceptedBy: (String) -> String
+    val cdVisibilityPrivate: String
+    val cdVisibilityShare: String
+    val cdVisibilityInvite: String
+    val cdJointTask: String
+    // Direct Offline-to-Gmail Linking & Built-in Avatar Picker
+    val linkGmailBtn: String
+    val linkGmailCompactHint: String
+    val snackLocalTasksSynced: (Int) -> String
+    val avatarPickerTitle: String
+    val avatarChooseGalleryBtn: String
+    val avatarMaleGroupLabel: String
+    val avatarFemaleGroupLabel: String
+    val avatarDefaultBadge: String
+    val profileUsernameLabel: String
+    val accountSwitchOfflineNote: String
+    // Connection Roles, Upgrade Requests & Role Codes
+    val roleFriend: String
+    val rolePartner: String
+    val roleFriendDesc: String
+    val rolePartnerDesc: String
+    val roleCodesTitle: String
+    val roleCodesSubtitle: String
+    val roleFriendCodeLabel: String
+    val rolePartnerCodeLabel: String
+    val roleCodeShareMessage: (String, String) -> String
+    val roleUpgradeBtn: (String) -> String
+    val roleUpgradePendingBadge: (String) -> String
+    val roleConnectRequestSent: (String, String) -> String
+    val roleUpgradeRequestSent: (String, String) -> String
+    val roleRequestAccepted: (String, String) -> String
+    val roleRequestDeclined: String
+    val roleIncomingConnectTitle: (String, String) -> String
+    val roleIncomingUpgradeTitle: (String, String, String) -> String
+    val roleIncomingAcceptedNotice: (String, String) -> String
+    val roleViewOnlyFriendNote: String
+    val roleFullPartnerNote: String
+    val roleSendRequestBtn: String
+    val roleCodeRotated: (String, String) -> String
+    val roleConnectionsHeader: (Int) -> String
+    val roleEnterCodeSubtitle: String
+    val roleFriendHintShort: String
+    // Notification Center (Header Bell Icon)
+    val notificationsTitle: String
+    val notificationsMarkAllRead: String
+    val notificationsEmptyTitle: String
+    val notificationsEmptySubtitle: String
+    val notificationsSectionRequests: (Int) -> String
+    val notificationsSectionInvites: (Int) -> String
+    val notificationsSectionReminders: (Int) -> String
+    val notificationReminderText: (String) -> String
+    val cdNotificationsBell: String
+    val snackAllNotificationsRead: String
+    // Granular Per-Task Recipient Selection
+    val shareRecipientsLabel: String
+    val inviteRecipientsLabel: String
+    val recipientSelectAll: String
+    val recipientClear: String
+    val recipientNoConnectionsHint: String
+    val recipientSelectedCount: (Int) -> String
+    val recipientPickOneShareError: String
+    val recipientPickOneInviteError: String
+    // 1-to-1 Partner Chat, Themes, Disappearing Messages & Screenshot Alert
+    val openChatBtn: String
+    val chatSubtitleOnline: String
+    val chatInputPlaceholder: String
+    val chatSendCd: String
+    val chatMenuCd: String
+    val chatThemeCd: String
+    val chatEmptyTitle: (String) -> String
+    val chatEmptySubtitle: String
+    val chatQuickPrompts: List<String>
+    val chatThemePickerTitle: String
+    val chatThemePickerSubtitle: String
+    val chatThemeGreenGlass: String
+    val chatThemeOceanBlue: String
+    val chatThemeMidnightPurple: String
+    val chatThemeWarmAmber: String
+    val chatThemeStealthDark: String
+    val chatDisappearingTitle: String
+    val chatDisappearingSubtitle: String
+    val chatModeOffTitle: String
+    val chatModeOffDesc: String
+    val chatMode24hTitle: String
+    val chatMode24hDesc: String
+    val chatModeVanishTitle: String
+    val chatModeVanishDesc: String
+    val chatModeOffBadge: String
+    val chatMode24hBadge: String
+    val chatModeVanishBadge: String
+    val chatNoticeModeOff: String
+    val chatNoticeMode24h: String
+    val chatNoticeModeVanish: String
+    val chatScreenshotAlertText: (String) -> String
+    val chatScreenshotToast: String
+    val chatBlockScreenshotsTitle: String
+    val chatBlockScreenshotsSubtitle: String
+    val chatBlockScreenshotsOnToast: String
+    val chatBlockScreenshotsOffToast: String
+    val chatVanishExitNote: String
+    val chatSeenLabel: String
+    val chatMessageSentError: String
+    // Task form, Yesterday/Today summary, Profile analysis cards, Reminders manager, Partner detail
+    val yesterdayEmptyMessage: String
+    val summaryTotalTasks: String
+    val summaryCompleted: String
+    val summaryPending: String
+    val summaryMissed: String
+    val schedulePickDate: String
+    val scheduleCustomDateLabel: (String) -> String
+    val taskReminderToggleTitle: String
+    val taskAlarmToggleTitle: String
+    val taskReminderTimesLabel: String
+    val taskAddReminderTimeBtn: String
+    val taskRepeatCountLabel: String
+    val taskRepeatCountValue: (Int) -> String
+    val taskTargetTimeMinutesLabel: String
+    val taskTargetTimePlaceholder: String
+    val profileHistoryCardTitle: String
+    val profileHistoryCardSubtitle: String
+    val profileAiCardTitle: String
+    val profileAiCardSubtitle: String
+    val activeTaskRemindersTitle: String
+    val activeTaskRemindersEmpty: String
+    val reminderSkipTodayBtn: String
+    val reminderSkippedTodayBadge: String
+    val reminderPausedBadge: String
+    val reminderDeleteCd: String
+    val reminderResumedSnack: String
+    val reminderPausedSnack: String
+    val reminderSkippedTodaySnack: String
+    val reminderDeletedSnack: String
+    val reminderUpdateFailedSnack: String
+    val partnerListTitle: String
+    val partnerListEmptyHint: String
+    val partnerDetailSharedTasksTitle: String
+    val partnerDetailNoSharedTasks: String
+    val cdBack: String
+    val taskRepeatBadge: (Int) -> String
+    val taskMultipleTimesCount: (Int) -> String
 }
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {
@@ -368,6 +543,18 @@ fun DayFilter.localizedLabel(strings: AppStrings): String = when (this) {
     DayFilter.TOMORROW -> strings.dateTomorrow
 }
 
+fun TaskVisibility.localizedLabel(strings: AppStrings): String = when (this) {
+    TaskVisibility.PRIVATE -> strings.visibilityPrivate
+    TaskVisibility.SHARE -> strings.visibilityShare
+    TaskVisibility.INVITE -> strings.visibilityInvite
+}
+
+fun TaskScheduleType.localizedLabel(strings: AppStrings): String = when (this) {
+    TaskScheduleType.TODAY -> strings.scheduleToday
+    TaskScheduleType.TOMORROW -> strings.scheduleTomorrow
+    TaskScheduleType.EVERYDAY -> strings.scheduleEveryday
+}
+
 fun UserGender.localizedLabel(strings: AppStrings): String = when (this) {
     UserGender.MALE -> strings.genderMale
     UserGender.FEMALE -> strings.genderFemale
@@ -397,4 +584,14 @@ fun PosterPreset.localizedLabel(strings: AppStrings): String = when (this) {
     PosterPreset.AURORA_NIGHT -> strings.posterAuroraNight
     PosterPreset.BLOSSOM_ROSE -> strings.posterBlossomRose
     PosterPreset.CUSTOM -> strings.posterCustom
+}
+
+fun ConnectionRole.localizedLabel(strings: AppStrings): String = when (this) {
+    ConnectionRole.FRIEND -> strings.roleFriend
+    ConnectionRole.PARTNER -> strings.rolePartner
+}
+
+fun ConnectionRole.localizedDescription(strings: AppStrings): String = when (this) {
+    ConnectionRole.FRIEND -> strings.roleFriendDesc
+    ConnectionRole.PARTNER -> strings.rolePartnerDesc
 }

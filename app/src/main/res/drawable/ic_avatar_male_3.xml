@@ -1,0 +1,81 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Backdrop -->
+    <path android:pathData="M0,0h96v96h-96z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="96"
+                android:endY="96"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#FF8F5A29" android:offset="0" />
+                <item android:color="#FF2F2117" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Soft inner glow -->
+    <path
+        android:fillColor="#24FFD39A"
+        android:pathData="M48,14a32,32 0 1,0 0,64a32,32 0 1,0 0,-64z" />
+    <!-- Sport jacket -->
+    <path
+        android:fillColor="#FF2E373D"
+        android:pathData="M15,96 C17,74 30,66 48,66 C66,66 79,74 81,96 Z" />
+    <!-- Inner tee -->
+    <path
+        android:fillColor="#FFF5B35C"
+        android:pathData="M37,67 C41,76 55,76 59,67 L58,96 L38,96 Z" />
+    <!-- Neck -->
+    <path
+        android:fillColor="#FFBE7B4E"
+        android:pathData="M42,58h12v12a6,6 0 0,1 -12,0z" />
+    <!-- Ears -->
+    <path
+        android:fillColor="#FFBE7B4E"
+        android:pathData="M28,43a5,6 0 1,0 0,12a5,6 0 1,0 0,-12z M68,43a5,6 0 1,0 0,12a5,6 0 1,0 0,-12z" />
+    <!-- Face -->
+    <path
+        android:fillColor="#FFD48F5F"
+        android:pathData="M48,24 C35,24 29,32 29,44 C29,57 37,65 48,65 C59,65 67,57 67,44 C67,32 61,24 48,24 Z" />
+    <!-- Light trimmed beard -->
+    <path
+        android:fillColor="#FF2D2522"
+        android:pathData="M30,48 C30,60 38,66 48,66 C58,66 66,60 66,48 C64,54 60,56 56,56 C53,53 43,53 40,56 C36,56 32,54 30,48 Z" />
+    <!-- Cap dome -->
+    <path
+        android:fillColor="#FF225C43"
+        android:pathData="M27,36 C27,21 37,14 48,14 C59,14 69,21 69,36 Z" />
+    <!-- Cap stripe -->
+    <path
+        android:fillColor="#FF3EE29A"
+        android:pathData="M43,15 C46,14.5 50,14.5 53,15 L52,32 L44,32 Z" />
+    <!-- Cap visor -->
+    <path
+        android:fillColor="#FF1A4633"
+        android:pathData="M24,33 C36,28 60,28 72,33 C66,37 30,37 24,33 Z" />
+    <!-- Eyebrows -->
+    <path
+        android:pathData="M35,40 Q40,38 44,40 M52,40 Q56,38 61,40"
+        android:strokeColor="#FF241D1A"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.4" />
+    <!-- Eyes -->
+    <path
+        android:fillColor="#FF1B1918"
+        android:pathData="M40,44a2.7,2.9 0 1,0 0,5.8a2.7,2.9 0 1,0 0,-5.8z M56,44a2.7,2.9 0 1,0 0,5.8a2.7,2.9 0 1,0 0,-5.8z" />
+    <!-- Eye sparkles -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M41,45a0.9,0.9 0 1,0 0,1.8a0.9,0.9 0 1,0 0,-1.8z M57,45a0.9,0.9 0 1,0 0,1.8a0.9,0.9 0 1,0 0,-1.8z" />
+    <!-- Smile -->
+    <path
+        android:pathData="M42.5,57 Q48,61 53.5,57"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.4" />
+</vector>

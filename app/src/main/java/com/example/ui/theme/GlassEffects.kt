@@ -78,12 +78,13 @@ fun Modifier.glassSpecularHighlight(
     )
 
     val topSheenAlpha = when {
-        glass.isDark && glass.hasPoster -> 0.16f
-        glass.isDark -> 0.11f
+        glass.isDark && glass.hasPoster -> 0.18f
+        glass.isDark -> 0.13f
         glass.hasPoster -> 0.30f
         else -> 0.22f
     }
-    val rimAlpha = if (glass.isDark) 0.18f else 0.48f
+    val rimAlpha = if (glass.isDark) 0.22f else 0.48f
+    val rimAccentAlpha = if (glass.isDark) 0.20f else 0.12f
 
     this.drawWithCache {
         val radiusPx = cornerRadius.toPx()
@@ -91,20 +92,21 @@ fun Modifier.glassSpecularHighlight(
         val sheenBrush = Brush.verticalGradient(
             colors = listOf(
                 Color.White.copy(alpha = topSheenAlpha),
-                Color.White.copy(alpha = topSheenAlpha * 0.25f),
+                resolvedAccent.copy(alpha = topSheenAlpha * 0.22f),
                 Color.Transparent,
             ),
             startY = 0f,
-            endY = size.height * 0.40f,
+            endY = size.height * 0.42f,
         )
         val rimStroke = Stroke(width = 1.dp.toPx())
         val rimBrush = Brush.verticalGradient(
             colors = listOf(
                 Color.White.copy(alpha = rimAlpha),
+                resolvedAccent.copy(alpha = rimAccentAlpha),
                 Color.Transparent,
             ),
             startY = 0f,
-            endY = size.height * 0.35f,
+            endY = size.height * 0.40f,
         )
 
         onDrawWithContent {

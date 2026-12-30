@@ -6,20 +6,29 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AiCoachRepository
 import com.example.data.AiInsight
 import com.example.data.CategoryProgressStats
+import com.example.data.ConnectedPerson
+import com.example.data.ConnectionRole
 import com.example.data.DailyProgressPoint
 import com.example.data.DateKeys
 import com.example.data.DayFilter
+import com.example.data.LocalGuestStore
 import com.example.data.MissedReasonStat
 import com.example.data.PartnerLink
 import com.example.data.ReminderType
+import com.example.data.RoleRequest
+import com.example.data.RoleRequestStatus
 import com.example.data.TaskCategory
 import com.example.data.TaskDataSource
+import com.example.data.TaskInvite
+import com.example.data.TaskInviteStatus
 import com.example.data.TaskItem
 import com.example.data.TaskStatus
+import com.example.data.TaskVisibility
 import com.example.data.UserProfile
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
 import com.example.i18n.LanguagePreferences
+import com.example.i18n.localizedLabel
 import com.example.i18n.stringsFor
 import com.example.notifications.NotificationHelper
 import com.example.notifications.TaskAlarmScheduler
@@ -85,6 +94,10 @@ class SankalpViewModel(
 
     private val seenApprovalTaskIds = mutableSetOf<String>()
     private var initialTaskLoadDone = false
+    private val seenAcceptedInviteIds = mutableSetOf<String>()
+    private var initialInvitesLoadDone = false
+    private val seenAcceptedRoleRequestIds = mutableSetOf<String>()
+    private var initialRoleRequestsLoadDone = false
 
     private fun currentLanguage(): AppLanguage = LanguagePreferences.load(appContext)
     private fun currentStrings(): AppStrings = stringsFor(currentLanguage())
@@ -153,6 +166,62 @@ class SankalpViewModel(
                 initialValue = DataUiState.Loading,
             )
 
+    val roleRequestsState: StateFlow<List<RoleRequest>> =
+        repository.observeRoleRequests(userId)
+            .map { requests ->
+                handleRoleRequestNotifications(requests)
+                requests
+            }
+            .catch { error ->
+                val firestoreError = unwrapFirestoreError(error)
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = emptyList(),
+            )
+
+    val connectedPeople: StateFlow<List<ConnectedPerson>> =
+        partnerLinksState
+            .map { state ->
+                val links = (state as? DataUiState.Success)?.data.orEmpty()
+                links.mapNotNull { link ->
+                    val otherUid = link.partnerUidFor(userId) ?: return@mapNotNull null
+                    ConnectedPerson(
+                        linkId = link.id,
+                        uid = otherUid,
+                        name = link.partnerNameFor(userId)?.ifBlank { currentStrings().defaultPartnerName }
+                            ?: currentStrings().defaultPartnerName,
+                        photoBase64 = link.partnerPhotoBase64For(userId),
+                        role = link.parsedRole,
+                    )
+                }.sortedWith(compareByDescending<ConnectedPerson> { it.role.tier }.thenBy { it.name.lowercase() })
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = emptyList(),
+            )
+
+    val taskInvitesState: StateFlow<List<TaskInvite>> =
+        repository.observeTaskInvites(userId)
+            .map { invites ->
+                handleInviteStatusNotifications(invites)
+                invites
+            }
+            .catch { error ->
+                val firestoreError = unwrapFirestoreError(error)
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = emptyList(),
+            )
+
     val aiInsightState: StateFlow<DataUiState<AiInsight?>> =
         repository.observeAiInsight(userId)
             .map<AiInsight?, DataUiState<AiInsight?>> { DataUiState.Success(it) }
@@ -214,6 +283,11 @@ class SankalpViewModel(
         TaskAlarmScheduler.ensureChannels(appContext)
         viewModelScope.launch {
             repository.ensureUserProfile()
+                .onSuccess { profile ->
+                    if (!isOfflineGuest) {
+                        migrateGuestDataIfPending(profile)
+                    }
+                }
                 .onFailure { err ->
                     _snackbarMessage.value = err.localizedMessage
                         ?: if (currentLanguage() == AppLanguage.ENGLISH) "Failed to set up profile." else "प्रोफ़ाइल सेटअप में समस्या आई।"
@@ -283,6 +357,48 @@ class SankalpViewModel(
             .filterIsInstance<FirebaseFirestoreException>()
             .firstOrNull()
 
+    private suspend fun migrateGuestDataIfPending(cloudProfile: UserProfile) {
+        val pendingTasks = LocalGuestStore.readPendingGuestTasks(appContext)
+        val pendingGuestProfile = LocalGuestStore.readPendingGuestProfile(appContext)
+        if (pendingTasks.isNotEmpty()) {
+            repository.migrateLocalGuestTasks(
+                tasks = pendingTasks,
+                myName = cloudProfile.displayName,
+            ).onSuccess { count ->
+                LocalGuestStore.clearPendingGuestTasks(appContext)
+                if (count > 0) {
+                    _snackbarMessage.value = currentStrings().snackLocalTasksSynced(count)
+                }
+            }
+        }
+        // Carry over optional avatar/DP, age, or gender picked in guest mode if cloud profile is still blank.
+        if (pendingGuestProfile != null) {
+            val mergedPhoto = cloudProfile.photoBase64?.takeIf { it.isNotBlank() }
+                ?: pendingGuestProfile.photoBase64?.takeIf { it.isNotBlank() }
+            val mergedAge = cloudProfile.age ?: pendingGuestProfile.age
+            val mergedGender = cloudProfile.gender?.takeIf { it.isNotBlank() }
+                ?: pendingGuestProfile.gender?.takeIf { it.isNotBlank() }
+            val needsProfileSync = mergedPhoto != cloudProfile.photoBase64 ||
+                mergedAge != cloudProfile.age ||
+                mergedGender != cloudProfile.gender
+            if (needsProfileSync) {
+                repository.updateProfileDetails(
+                    displayName = cloudProfile.displayName,
+                    age = mergedAge,
+                    gender = mergedGender,
+                    photoBase64 = mergedPhoto,
+                    profileCompleted = cloudProfile.profileCompleted,
+                    inviteCode = cloudProfile.inviteCode,
+                    activeLinks = emptyList(),
+                ).onSuccess {
+                    LocalGuestStore.clearPendingGuestProfileCustomizations(appContext)
+                }
+            } else {
+                LocalGuestStore.clearPendingGuestProfileCustomizations(appContext)
+            }
+        }
+    }
+
     private fun handleIncomingNotifications(tasks: List<TaskItem>) {
         val incomingApprovals = tasks.filter {
             it.ownerUid == userId &&
@@ -301,6 +417,47 @@ class SankalpViewModel(
                     taskId = task.id,
                     senderName = task.createdByName.ifBlank { currentStrings().defaultPartnerName },
                     taskTitle = task.title,
+                )
+            }
+        }
+    }
+
+    private fun handleInviteStatusNotifications(invites: List<TaskInvite>) {
+        val acceptedSent = invites.filter {
+            it.senderId == userId && it.parsedStatus == TaskInviteStatus.ACCEPTED
+        }
+        if (!initialInvitesLoadDone) {
+            seenAcceptedInviteIds.addAll(acceptedSent.map { it.id })
+            initialInvitesLoadDone = true
+            return
+        }
+        val s = currentStrings()
+        acceptedSent.forEach { invite ->
+            if (invite.id.isNotBlank() && seenAcceptedInviteIds.add(invite.id)) {
+                val partnerName = invite.receiverName?.trim()?.ifBlank { s.defaultPartnerName }
+                    ?: s.defaultPartnerName
+                _snackbarMessage.value = s.snackInviteAcceptedBy(partnerName)
+            }
+        }
+    }
+
+    private fun handleRoleRequestNotifications(requests: List<RoleRequest>) {
+        val acceptedSent = requests.filter {
+            it.senderId == userId && it.parsedStatus == RoleRequestStatus.ACCEPTED
+        }
+        if (!initialRoleRequestsLoadDone) {
+            seenAcceptedRoleRequestIds.addAll(acceptedSent.map { it.id })
+            initialRoleRequestsLoadDone = true
+            return
+        }
+        val s = currentStrings()
+        acceptedSent.forEach { req ->
+            if (req.id.isNotBlank() && seenAcceptedRoleRequestIds.add(req.id)) {
+                val receiverName = req.receiverName?.trim()?.ifBlank { s.defaultPartnerName }
+                    ?: s.defaultPartnerName
+                _snackbarMessage.value = s.roleIncomingAcceptedNotice(
+                    receiverName,
+                    req.parsedRequestedRole.localizedLabel(s),
                 )
             }
         }
@@ -410,6 +567,14 @@ class SankalpViewModel(
         targetMinutes: Int,
         reminderType: ReminderType = ReminderType.NOTIFICATION,
         reminderTime: String? = null,
+        reminderTimes: List<String> = emptyList(),
+        reminderRepeatCount: Int = 1,
+        visibility: TaskVisibility = TaskVisibility.SHARE,
+        invitePartnerUid: String? = null,
+        invitePartnerName: String? = null,
+        scheduleType: String? = null,
+        sharedWithIds: List<String> = emptyList(),
+        inviteRecipients: List<Pair<String, String>> = emptyList(),
     ) {
         val s = currentStrings()
         val myName = (profileState.value as? DataUiState.Success)?.data?.displayName ?: s.defaultPartnerName
@@ -427,8 +592,20 @@ class SankalpViewModel(
                 partnerUids = partnerUids,
                 reminderType = reminderType,
                 reminderTime = reminderTime,
+                reminderTimes = reminderTimes,
+                reminderRepeatCount = reminderRepeatCount,
+                visibility = visibility,
+                invitePartnerUid = invitePartnerUid,
+                invitePartnerName = invitePartnerName,
+                scheduleType = scheduleType,
+                sharedWithIds = sharedWithIds,
+                inviteRecipients = inviteRecipients,
             ).onSuccess {
-                _snackbarMessage.value = s.snackTaskAdded
+                _snackbarMessage.value = if (visibility == TaskVisibility.INVITE) {
+                    s.snackInviteSent
+                } else {
+                    s.snackTaskAdded
+                }
             }.onFailure { err ->
                 _snackbarMessage.value = err.localizedMessage
                     ?: if (s.language == AppLanguage.ENGLISH) "Failed to add task." else "टास्क जोड़ने में समस्या आई।"
@@ -446,8 +623,18 @@ class SankalpViewModel(
         targetMinutes: Int,
         reminderType: ReminderType = ReminderType.NOTIFICATION,
         reminderTime: String? = null,
+        reminderTimes: List<String> = emptyList(),
+        reminderRepeatCount: Int = 1,
+        visibility: TaskVisibility? = null,
+        invitePartnerUid: String? = null,
+        invitePartnerName: String? = null,
+        scheduleType: String? = null,
+        sharedWithIds: List<String> = emptyList(),
+        inviteRecipients: List<Pair<String, String>> = emptyList(),
     ) {
         val s = currentStrings()
+        val myName = (profileState.value as? DataUiState.Success)?.data?.displayName ?: s.defaultPartnerName
+        val partnerUids = activePartnerUids()
         viewModelScope.launch {
             _isBusy.value = true
             repository.updateTask(
@@ -459,12 +646,62 @@ class SankalpViewModel(
                 targetMinutes = targetMinutes,
                 reminderType = reminderType,
                 reminderTime = reminderTime,
+                reminderTimes = reminderTimes,
+                reminderRepeatCount = reminderRepeatCount,
+                visibility = visibility,
+                invitePartnerUid = invitePartnerUid,
+                invitePartnerName = invitePartnerName,
+                scheduleType = scheduleType,
+                partnerUids = partnerUids,
+                myName = myName,
+                sharedWithIds = sharedWithIds,
+                inviteRecipients = inviteRecipients,
             ).onSuccess {
-                _snackbarMessage.value = s.snackTaskUpdated
+                _snackbarMessage.value = if (
+                    visibility == TaskVisibility.INVITE &&
+                    (inviteRecipients.isNotEmpty() || !invitePartnerUid.isNullOrBlank())
+                ) {
+                    s.snackInviteSent
+                } else {
+                    s.snackTaskUpdated
+                }
             }.onFailure { err ->
                 _snackbarMessage.value = err.localizedMessage
                     ?: if (s.language == AppLanguage.ENGLISH) "Failed to update task." else "टास्क अपडेट नहीं हो सका।"
             }
+            _isBusy.value = false
+        }
+    }
+
+    fun acceptTaskInvite(invite: TaskInvite) {
+        val s = currentStrings()
+        val myName = (profileState.value as? DataUiState.Success)?.data?.displayName ?: s.defaultPartnerName
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.acceptTaskInvite(invite, myName)
+                .onSuccess {
+                    _snackbarMessage.value = s.snackInviteAccepted
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage
+                        ?: if (s.language == AppLanguage.ENGLISH) "Failed to accept invite." else "इनवाइट स्वीकार नहीं हो सका।"
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun declineTaskInvite(inviteId: String) {
+        val s = currentStrings()
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.declineTaskInvite(inviteId)
+                .onSuccess {
+                    _snackbarMessage.value = s.snackInviteDeclined
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage
+                        ?: if (s.language == AppLanguage.ENGLISH) "Failed to decline invite." else "इनवाइट अस्वीकार नहीं हो सका।"
+                }
             _isBusy.value = false
         }
     }
@@ -505,6 +742,47 @@ class SankalpViewModel(
         }
     }
 
+    fun toggleTaskReminderActive(taskId: String, active: Boolean) {
+        val s = currentStrings()
+        viewModelScope.launch {
+            repository.toggleTaskReminderActive(taskId, active)
+                .onSuccess {
+                    _snackbarMessage.value = if (active) s.reminderResumedSnack else s.reminderPausedSnack
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: s.reminderUpdateFailedSnack
+                }
+        }
+    }
+
+    fun skipTaskReminderToday(taskId: String) {
+        val s = currentStrings()
+        val today = DateKeys.today()
+        viewModelScope.launch {
+            repository.skipTaskReminderForDate(taskId, today)
+                .onSuccess {
+                    _snackbarMessage.value = s.reminderSkippedTodaySnack
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: s.reminderUpdateFailedSnack
+                }
+        }
+    }
+
+    fun clearTaskReminder(taskId: String) {
+        val s = currentStrings()
+        viewModelScope.launch {
+            repository.clearTaskReminder(taskId)
+                .onSuccess {
+                    TaskAlarmScheduler.cancelTaskAlert(appContext, taskId)
+                    _snackbarMessage.value = s.reminderDeletedSnack
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: s.reminderUpdateFailedSnack
+                }
+        }
+    }
+
     fun deleteTask(taskId: String) {
         val s = currentStrings()
         viewModelScope.launch {
@@ -522,30 +800,91 @@ class SankalpViewModel(
 
     fun linkPartner(inviteCode: String) {
         val s = currentStrings()
-        val myName = (profileState.value as? DataUiState.Success)?.data?.displayName ?: s.appName
-        val existingPartners = activePartnerUids()
+        val profile = (profileState.value as? DataUiState.Success)?.data
+        val myName = profile?.displayName ?: s.appName
+        val links = activePartnerLinks()
         viewModelScope.launch {
             _isBusy.value = true
-            repository.linkPartnerByCode(inviteCode, myName, existingPartners)
-                .onSuccess { partnerName ->
-                    _snackbarMessage.value = s.snackPartnerLinked(partnerName)
+            repository.linkPartnerByCode(inviteCode, myName, links, profile?.photoBase64)
+                .onSuccess { outcome ->
+                    val roleLabel = outcome.role.localizedLabel(s)
+                    _snackbarMessage.value = if (outcome.isUpgrade) {
+                        s.roleUpgradeRequestSent(outcome.partnerName, roleLabel)
+                    } else {
+                        s.roleConnectRequestSent(outcome.partnerName, roleLabel)
+                    }
                 }
                 .onFailure { err ->
                     _snackbarMessage.value = err.localizedMessage
-                        ?: if (s.language == AppLanguage.ENGLISH) "Failed to link partner." else "पार्टनर लिंक नहीं हो सका।"
+                        ?: if (s.language == AppLanguage.ENGLISH) "Failed to send request." else "अनुरोध भेजने में समस्या आई।"
                 }
             _isBusy.value = false
         }
     }
 
-    fun regenerateInviteCode() {
+    fun requestRoleUpgrade(link: PartnerLink, targetRole: ConnectionRole) {
+        val s = currentStrings()
+        val profile = (profileState.value as? DataUiState.Success)?.data ?: return
+        val partnerName = link.partnerNameFor(userId)?.ifBlank { s.defaultPartnerName } ?: s.defaultPartnerName
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.requestRoleUpgrade(link, targetRole, profile.displayName, profile.photoBase64)
+                .onSuccess {
+                    _snackbarMessage.value = s.roleUpgradeRequestSent(partnerName, targetRole.localizedLabel(s))
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage
+                        ?: if (s.language == AppLanguage.ENGLISH) "Failed to send upgrade request." else "अपग्रेड अनुरोध भेजने में समस्या आई।"
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun acceptRoleRequest(request: RoleRequest) {
         val s = currentStrings()
         val profile = (profileState.value as? DataUiState.Success)?.data ?: return
         viewModelScope.launch {
             _isBusy.value = true
-            repository.regenerateInviteCode(profile.inviteCode, profile.displayName)
+            repository.acceptRoleRequest(request, profile.displayName, profile.photoBase64)
+                .onSuccess {
+                    _snackbarMessage.value = s.roleRequestAccepted(
+                        request.senderName.ifBlank { s.defaultPartnerName },
+                        request.parsedRequestedRole.localizedLabel(s),
+                    )
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage
+                        ?: if (s.language == AppLanguage.ENGLISH) "Failed to accept request." else "अनुरोध स्वीकार नहीं हो सका।"
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun declineRoleRequest(requestId: String) {
+        val s = currentStrings()
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.declineRoleRequest(requestId)
+                .onSuccess {
+                    _snackbarMessage.value = s.roleRequestDeclined
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage
+                        ?: if (s.language == AppLanguage.ENGLISH) "Failed to decline request." else "अनुरोध अस्वीकार नहीं हो सका।"
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun regenerateInviteCode(role: ConnectionRole = ConnectionRole.PARTNER) {
+        val s = currentStrings()
+        val profile = (profileState.value as? DataUiState.Success)?.data ?: return
+        val oldCode = profile.codeFor(role)
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.regenerateInviteCode(oldCode, profile.displayName, role)
                 .onSuccess { newCode ->
-                    _snackbarMessage.value = s.snackCodeRotated(newCode)
+                    _snackbarMessage.value = s.roleCodeRotated(role.localizedLabel(s), newCode)
                 }
                 .onFailure { err ->
                     _snackbarMessage.value = err.localizedMessage
@@ -553,6 +892,10 @@ class SankalpViewModel(
                 }
             _isBusy.value = false
         }
+    }
+
+    fun showMessage(msg: String) {
+        _snackbarMessage.value = msg
     }
 
     fun unlinkPartner(link: PartnerLink) {
@@ -634,8 +977,9 @@ class SankalpViewModel(
         val s = currentStrings()
         val profile = (profileState.value as? DataUiState.Success)?.data ?: return
         val links = activePartnerLinks()
+        val allCodes = listOfNotNull(profile.inviteCode, profile.friendCode, profile.partnerCode)
         viewModelScope.launch {
-            repository.updateDisplayName(newName, profile.inviteCode, links)
+            repository.updateDisplayName(newName, profile.inviteCode, links, allCodes)
                 .onSuccess {
                     _snackbarMessage.value = s.snackNameUpdated
                 }
@@ -657,6 +1001,7 @@ class SankalpViewModel(
         val s = currentStrings()
         val profile = (profileState.value as? DataUiState.Success)?.data ?: return
         val links = activePartnerLinks()
+        val allCodes = listOfNotNull(profile.inviteCode, profile.friendCode, profile.partnerCode)
         viewModelScope.launch {
             _isBusy.value = true
             repository.updateProfileDetails(
@@ -667,6 +1012,7 @@ class SankalpViewModel(
                 profileCompleted = profileCompleted,
                 inviteCode = profile.inviteCode,
                 activeLinks = links,
+                allInviteCodes = allCodes,
             ).onSuccess {
                 _snackbarMessage.value = s.snackProfileSaved
                 onSuccess()

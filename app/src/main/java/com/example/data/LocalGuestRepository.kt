@@ -128,6 +128,22 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
                         missedReason = obj.optString("missedReason").takeIf { it.isNotBlank() },
                         reminderType = ReminderType.fromRaw(obj.optString("reminderType")).raw,
                         reminderTime = obj.optString("reminderTime").takeIf { it.isNotBlank() },
+                        reminderTimes = buildList {
+                            val rArr = obj.optJSONArray("reminderTimes")
+                            if (rArr != null) {
+                                for (j in 0 until rArr.length()) {
+                                    ReminderTimeHelper.normalize(rArr.optString(j))?.let { add(it) }
+                                }
+                            }
+                        }.distinct().sorted(),
+                        reminderRepeatCount = obj.optLong("reminderRepeatCount", 1L).coerceIn(1L, 10L),
+                        reminderActive = obj.optBoolean("reminderActive", true),
+                        reminderSkippedDate = obj.optString("reminderSkippedDate").takeIf { it.isNotBlank() },
+                        visibility = TaskVisibility.fromRaw(obj.optString("visibility", TaskVisibility.SHARE.raw)).raw,
+                        jointGroupId = obj.optString("jointGroupId").takeIf { it.isNotBlank() },
+                        jointPartnerUid = obj.optString("jointPartnerUid").takeIf { it.isNotBlank() },
+                        jointPartnerName = obj.optString("jointPartnerName").takeIf { it.isNotBlank() },
+                        scheduleType = obj.optString("scheduleType").takeIf { it.isNotBlank() },
                     )
                 )
             }
@@ -159,6 +175,17 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
                         if (!task.reminderTime.isNullOrBlank()) {
                             put("reminderTime", task.reminderTime)
                         }
+                        put("reminderTimes", JSONArray(task.effectiveReminderTimes()))
+                        put("reminderRepeatCount", task.repeatCountInt)
+                        put("reminderActive", task.reminderActive)
+                        if (!task.reminderSkippedDate.isNullOrBlank()) {
+                            put("reminderSkippedDate", task.reminderSkippedDate)
+                        }
+                        put("visibility", task.parsedVisibility.raw)
+                        if (!task.jointGroupId.isNullOrBlank()) put("jointGroupId", task.jointGroupId)
+                        if (!task.jointPartnerUid.isNullOrBlank()) put("jointPartnerUid", task.jointPartnerUid)
+                        if (!task.jointPartnerName.isNullOrBlank()) put("jointPartnerName", task.jointPartnerName)
+                        if (!task.scheduleType.isNullOrBlank()) put("scheduleType", task.scheduleType)
                     }
                 )
             }
@@ -178,7 +205,11 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
 
     override fun observePartnerLinks(uid: String): Flow<List<PartnerLink>> = flowOf(emptyList())
 
+    override fun observeRoleRequests(uid: String): Flow<List<RoleRequest>> = flowOf(emptyList())
+
     override fun observeVisibleTasks(uid: String): Flow<List<TaskItem>> = tasksFlow
+
+    override fun observeTaskInvites(uid: String): Flow<List<TaskInvite>> = flowOf(emptyList())
 
     override fun observeAiInsight(uid: String): Flow<AiInsight?> = flowOf(null)
 
@@ -192,13 +223,29 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
         partnerUids: List<String>,
         reminderType: ReminderType,
         reminderTime: String?,
+        reminderTimes: List<String>,
+        reminderRepeatCount: Int,
+        visibility: TaskVisibility,
+        invitePartnerUid: String?,
+        invitePartnerName: String?,
+        scheduleType: String?,
+        sharedWithIds: List<String>,
+        inviteRecipients: List<Pair<String, String>>,
     ): Result<Unit> {
+        if (visibility == TaskVisibility.INVITE) {
+            return cloudOnlyFailure()
+        }
         val cleanTitle = title.trim().take(140)
         if (cleanTitle.isEmpty()) {
             return Result.failure(
                 IllegalArgumentException(if (isEnglish()) "Enter a task name." else "टास्क का नाम लिखें।")
             )
         }
+        val normalizedTimes = (reminderTimes + listOfNotNull(reminderTime))
+            .mapNotNull { ReminderTimeHelper.normalize(it) }
+            .distinct()
+            .sorted()
+            .take(ReminderTimeHelper.MAX_REMINDERS)
         val item = TaskItem(
             id = "guest_${UUID.randomUUID()}",
             ownerUid = GUEST_USER_ID,
@@ -212,7 +259,12 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
             status = TaskStatus.PENDING.raw,
             targetMinutes = targetMinutes.coerceIn(0, 600).toLong(),
             reminderType = reminderType.raw,
-            reminderTime = reminderTime?.let { ReminderTimeHelper.normalize(it) },
+            reminderTime = normalizedTimes.firstOrNull(),
+            reminderTimes = normalizedTimes,
+            reminderRepeatCount = reminderRepeatCount.coerceIn(1, 10).toLong(),
+            reminderActive = normalizedTimes.isNotEmpty(),
+            visibility = visibility.raw,
+            scheduleType = scheduleType?.let { TaskScheduleType.fromRaw(it)?.raw },
         )
         val updated = listOf(item) + tasksFlow.value
         persistTasks(updated)
@@ -229,14 +281,33 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
         targetMinutes: Int,
         reminderType: ReminderType,
         reminderTime: String?,
+        reminderTimes: List<String>,
+        reminderRepeatCount: Int,
+        visibility: TaskVisibility?,
+        invitePartnerUid: String?,
+        invitePartnerName: String?,
+        scheduleType: String?,
+        partnerUids: List<String>,
+        myName: String,
+        sharedWithIds: List<String>,
+        inviteRecipients: List<Pair<String, String>>,
     ): Result<Unit> {
+        if (visibility == TaskVisibility.INVITE) {
+            return cloudOnlyFailure()
+        }
         val cleanTitle = title.trim().take(140)
         if (cleanTitle.isEmpty()) {
             return Result.failure(
                 IllegalArgumentException(if (isEnglish()) "Enter a task name." else "टास्क का नाम लिखें।")
             )
         }
-        val cleanReminderTime = reminderTime?.let { ReminderTimeHelper.normalize(it) }
+        val normalizedTimes = (reminderTimes + listOfNotNull(reminderTime))
+            .mapNotNull { ReminderTimeHelper.normalize(it) }
+            .distinct()
+            .sorted()
+            .take(ReminderTimeHelper.MAX_REMINDERS)
+        val cleanReminderTime = normalizedTimes.firstOrNull()
+        val cleanSchedule = scheduleType?.let { TaskScheduleType.fromRaw(it)?.raw }
         val updated = tasksFlow.value.map { task ->
             if (task.id == taskId) {
                 task.copy(
@@ -247,6 +318,12 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
                     targetMinutes = targetMinutes.coerceIn(0, 600).toLong(),
                     reminderType = reminderType.raw,
                     reminderTime = cleanReminderTime,
+                    reminderTimes = normalizedTimes,
+                    reminderRepeatCount = reminderRepeatCount.coerceIn(1, 10).toLong(),
+                    reminderActive = normalizedTimes.isNotEmpty(),
+                    reminderSkippedDate = null,
+                    visibility = visibility?.raw ?: task.visibility,
+                    scheduleType = if (visibility != null) cleanSchedule else task.scheduleType,
                 )
             } else {
                 task
@@ -285,6 +362,43 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
         return Result.success(Unit)
     }
 
+    override suspend fun toggleTaskReminderActive(taskId: String, active: Boolean): Result<Unit> {
+        val updated = tasksFlow.value.map { task ->
+            if (task.id == taskId) task.copy(reminderActive = active, reminderSkippedDate = null) else task
+        }
+        persistTasks(updated)
+        tasksFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun skipTaskReminderForDate(taskId: String, dateKey: String): Result<Unit> {
+        val updated = tasksFlow.value.map { task ->
+            if (task.id == taskId) task.copy(reminderSkippedDate = dateKey) else task
+        }
+        persistTasks(updated)
+        tasksFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun clearTaskReminder(taskId: String): Result<Unit> {
+        val updated = tasksFlow.value.map { task ->
+            if (task.id == taskId) {
+                task.copy(
+                    reminderTime = null,
+                    reminderTimes = emptyList(),
+                    reminderRepeatCount = 1L,
+                    reminderActive = false,
+                    reminderSkippedDate = null,
+                )
+            } else {
+                task
+            }
+        }
+        persistTasks(updated)
+        tasksFlow.value = updated
+        return Result.success(Unit)
+    }
+
     override suspend fun deleteTask(taskId: String): Result<Unit> {
         val updated = tasksFlow.value.filterNot { it.id == taskId }
         persistTasks(updated)
@@ -292,14 +406,37 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
         return Result.success(Unit)
     }
 
+    override suspend fun acceptTaskInvite(invite: TaskInvite, myName: String): Result<Unit> = cloudOnlyFailure()
+
+    override suspend fun declineTaskInvite(inviteId: String): Result<Unit> = cloudOnlyFailure()
+
     override suspend fun linkPartnerByCode(
         rawCode: String,
         myName: String,
-        existingPartnerUids: List<String>,
-    ): Result<String> = cloudOnlyFailure()
+        existingLinks: List<PartnerLink>,
+        myPhotoBase64: String?,
+    ): Result<LinkCodeOutcome> = cloudOnlyFailure()
 
-    override suspend fun regenerateInviteCode(oldCode: String, displayName: String): Result<String> =
-        cloudOnlyFailure()
+    override suspend fun requestRoleUpgrade(
+        link: PartnerLink,
+        targetRole: ConnectionRole,
+        myName: String,
+        myPhotoBase64: String?,
+    ): Result<Unit> = cloudOnlyFailure()
+
+    override suspend fun acceptRoleRequest(
+        request: RoleRequest,
+        myName: String,
+        myPhotoBase64: String?,
+    ): Result<Unit> = cloudOnlyFailure()
+
+    override suspend fun declineRoleRequest(requestId: String): Result<Unit> = cloudOnlyFailure()
+
+    override suspend fun regenerateInviteCode(
+        oldCode: String,
+        displayName: String,
+        role: ConnectionRole,
+    ): Result<String> = cloudOnlyFailure()
 
     override suspend fun syncMySelfTasksWithPartners(myUid: String, partnerUids: List<String>) = Unit
 
@@ -334,6 +471,7 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
         name: String,
         inviteCode: String,
         activeLinks: List<PartnerLink>,
+        allInviteCodes: List<String>,
     ): Result<Unit> {
         val cleanName = name.trim().take(80)
         if (cleanName.isEmpty()) {
@@ -355,6 +493,7 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
         profileCompleted: Boolean,
         inviteCode: String,
         activeLinks: List<PartnerLink>,
+        allInviteCodes: List<String>,
     ): Result<Unit> {
         val cleanName = displayName.trim().take(80)
         if (cleanName.isEmpty()) {
@@ -435,3 +574,86 @@ object GuestModePreferences {
         }
     }
 }
+
+/**
+ * Helper used when an offline/guest user links a Gmail account so their local tasks
+ * and optional profile customizations (DP/avatar, age, gender) are preserved and synced.
+ */
+object LocalGuestStore {
+    fun readPendingGuestTasks(context: Context): List<TaskItem> {
+        return try {
+            val prefs = context.applicationContext.getSharedPreferences(GUEST_PREFS, Context.MODE_PRIVATE)
+            val raw = prefs.getString(KEY_TASKS, null) ?: return emptyList()
+            val arr = JSONArray(raw)
+            val list = mutableListOf<TaskItem>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id").ifBlank { continue }
+                val title = obj.optString("title").ifBlank { continue }
+                list.add(
+                    TaskItem(
+                        id = id,
+                        ownerUid = GUEST_USER_ID,
+                        createdByUid = GUEST_USER_ID,
+                        createdByName = obj.optString("createdByName"),
+                        viewerUids = listOf(GUEST_USER_ID),
+                        title = title,
+                        notes = obj.optString("notes").takeIf { it.isNotBlank() },
+                        category = obj.optString("category", TaskCategory.GENERAL.raw),
+                        dateKey = obj.optString("dateKey", DateKeys.today()),
+                        status = obj.optString("status", TaskStatus.PENDING.raw),
+                        targetMinutes = obj.optLong("targetMinutes", 0L),
+                        missedReason = obj.optString("missedReason").takeIf { it.isNotBlank() },
+                        reminderType = ReminderType.fromRaw(obj.optString("reminderType")).raw,
+                        reminderTime = obj.optString("reminderTime").takeIf { it.isNotBlank() },
+                        visibility = TaskVisibility.fromRaw(obj.optString("visibility", TaskVisibility.SHARE.raw)).raw,
+                        scheduleType = obj.optString("scheduleType").takeIf { it.isNotBlank() },
+                    )
+                )
+            }
+            list
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed reading pending guest tasks for migration", t)
+            emptyList()
+        }
+    }
+
+    fun readPendingGuestProfile(context: Context): UserProfile? {
+        return try {
+            val prefs = context.applicationContext.getSharedPreferences(GUEST_PREFS, Context.MODE_PRIVATE)
+            val raw = prefs.getString(KEY_PROFILE, null) ?: return null
+            val json = JSONObject(raw)
+            UserProfile(
+                docId = GUEST_USER_ID,
+                userId = GUEST_USER_ID,
+                displayName = json.optString("displayName"),
+                age = if (json.has("age") && !json.isNull("age")) json.optInt("age") else null,
+                gender = json.optString("gender").takeIf { it.isNotBlank() },
+                photoBase64 = json.optString("photoBase64").takeIf { it.isNotBlank() },
+                profileCompleted = json.optBoolean("profileCompleted", false),
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed reading pending guest profile for migration", t)
+            null
+        }
+    }
+
+    fun clearPendingGuestTasks(context: Context) {
+        try {
+            val prefs = context.applicationContext.getSharedPreferences(GUEST_PREFS, Context.MODE_PRIVATE)
+            prefs.edit().remove(KEY_TASKS).apply()
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed clearing migrated guest tasks", t)
+        }
+    }
+
+    fun clearPendingGuestProfileCustomizations(context: Context) {
+        try {
+            val prefs = context.applicationContext.getSharedPreferences(GUEST_PREFS, Context.MODE_PRIVATE)
+            prefs.edit().remove(KEY_PROFILE).apply()
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed clearing migrated guest profile", t)
+        }
+    }
+}
+

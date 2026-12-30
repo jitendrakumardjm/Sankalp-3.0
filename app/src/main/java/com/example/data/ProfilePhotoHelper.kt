@@ -58,7 +58,7 @@ object ProfilePhotoHelper {
         }
 
     fun decodeBase64ToImageBitmap(base64: String?): ImageBitmap? {
-        if (base64.isNullOrBlank()) return null
+        if (base64.isNullOrBlank() || BuiltInAvatars.isBuiltInAvatar(base64)) return null
         return try {
             val cleaned = base64.substringAfter("base64,", base64)
             val bytes = Base64.decode(cleaned, Base64.DEFAULT)

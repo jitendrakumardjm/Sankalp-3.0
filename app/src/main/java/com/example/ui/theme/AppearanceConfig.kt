@@ -46,7 +46,7 @@ enum class DarkModePreference(val raw: String) {
 
     companion object {
         fun fromRaw(raw: String?): DarkModePreference =
-            entries.firstOrNull { it.raw == raw } ?: SYSTEM
+            entries.firstOrNull { it.raw == raw } ?: DARK
     }
 }
 
@@ -102,7 +102,7 @@ enum class PosterPreset(
 
 data class AppearanceSettings(
     val palette: ThemePalette = ThemePalette.FOREST_GREEN,
-    val darkMode: DarkModePreference = DarkModePreference.SYSTEM,
+    val darkMode: DarkModePreference = DarkModePreference.DARK,
     val frostedGlassEnabled: Boolean = true,
     val posterPreset: PosterPreset = PosterPreset.NONE,
     val posterDimOpacity: Float = 0.25f,
@@ -124,7 +124,7 @@ object AppearancePreferences {
             }
             AppearanceSettings(
                 palette = ThemePalette.fromRaw(prefs.getString(KEY_PALETTE, ThemePalette.FOREST_GREEN.raw)),
-                darkMode = DarkModePreference.fromRaw(prefs.getString(KEY_DARK_MODE, DarkModePreference.SYSTEM.raw)),
+                darkMode = DarkModePreference.fromRaw(prefs.getString(KEY_DARK_MODE, DarkModePreference.DARK.raw)),
                 frostedGlassEnabled = prefs.getBoolean(KEY_FROSTED_GLASS, true),
                 posterPreset = resolvedPoster,
                 posterDimOpacity = prefs.getFloat(KEY_POSTER_DIM, 0.25f).coerceIn(0f, 0.75f),

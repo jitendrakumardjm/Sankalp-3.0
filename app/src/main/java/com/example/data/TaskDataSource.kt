@@ -2,6 +2,12 @@ package com.example.data
 
 import kotlinx.coroutines.flow.Flow
 
+data class LinkCodeOutcome(
+    val partnerName: String,
+    val role: ConnectionRole,
+    val isUpgrade: Boolean,
+)
+
 /**
  * Shared contract implemented by both cloud [TaskRepository] (Firestore) and
  * offline [LocalGuestRepository] (SharedPreferences/JSON) so the app works
@@ -13,7 +19,9 @@ interface TaskDataSource {
     suspend fun ensureUserProfile(): Result<UserProfile>
     fun observeUserProfile(uid: String): Flow<UserProfile?>
     fun observePartnerLinks(uid: String): Flow<List<PartnerLink>>
+    fun observeRoleRequests(uid: String): Flow<List<RoleRequest>>
     fun observeVisibleTasks(uid: String): Flow<List<TaskItem>>
+    fun observeTaskInvites(uid: String): Flow<List<TaskInvite>>
     fun observeAiInsight(uid: String): Flow<AiInsight?>
 
     suspend fun addSelfTask(
@@ -26,6 +34,14 @@ interface TaskDataSource {
         partnerUids: List<String>,
         reminderType: ReminderType = ReminderType.NOTIFICATION,
         reminderTime: String? = null,
+        reminderTimes: List<String> = emptyList(),
+        reminderRepeatCount: Int = 1,
+        visibility: TaskVisibility = TaskVisibility.SHARE,
+        invitePartnerUid: String? = null,
+        invitePartnerName: String? = null,
+        scheduleType: String? = null,
+        sharedWithIds: List<String> = emptyList(),
+        inviteRecipients: List<Pair<String, String>> = emptyList(),
     ): Result<Unit>
 
     suspend fun updateTask(
@@ -37,6 +53,16 @@ interface TaskDataSource {
         targetMinutes: Int,
         reminderType: ReminderType = ReminderType.NOTIFICATION,
         reminderTime: String? = null,
+        reminderTimes: List<String> = emptyList(),
+        reminderRepeatCount: Int = 1,
+        visibility: TaskVisibility? = null,
+        invitePartnerUid: String? = null,
+        invitePartnerName: String? = null,
+        scheduleType: String? = null,
+        partnerUids: List<String> = emptyList(),
+        myName: String = "",
+        sharedWithIds: List<String> = emptyList(),
+        inviteRecipients: List<Pair<String, String>> = emptyList(),
     ): Result<Unit>
 
     suspend fun sendTaskToPartner(
@@ -50,15 +76,41 @@ interface TaskDataSource {
     ): Result<Unit>
 
     suspend fun updateTaskStatus(taskId: String, status: TaskStatus, missedReason: String? = null): Result<Unit>
+    suspend fun toggleTaskReminderActive(taskId: String, active: Boolean): Result<Unit>
+    suspend fun skipTaskReminderForDate(taskId: String, dateKey: String): Result<Unit>
+    suspend fun clearTaskReminder(taskId: String): Result<Unit>
     suspend fun deleteTask(taskId: String): Result<Unit>
+    suspend fun acceptTaskInvite(invite: TaskInvite, myName: String): Result<Unit>
+    suspend fun declineTaskInvite(inviteId: String): Result<Unit>
 
     suspend fun linkPartnerByCode(
         rawCode: String,
         myName: String,
-        existingPartnerUids: List<String>,
+        existingLinks: List<PartnerLink>,
+        myPhotoBase64: String? = null,
+    ): Result<LinkCodeOutcome>
+
+    suspend fun requestRoleUpgrade(
+        link: PartnerLink,
+        targetRole: ConnectionRole,
+        myName: String,
+        myPhotoBase64: String? = null,
+    ): Result<Unit>
+
+    suspend fun acceptRoleRequest(
+        request: RoleRequest,
+        myName: String,
+        myPhotoBase64: String? = null,
+    ): Result<Unit>
+
+    suspend fun declineRoleRequest(requestId: String): Result<Unit>
+
+    suspend fun regenerateInviteCode(
+        oldCode: String,
+        displayName: String,
+        role: ConnectionRole = ConnectionRole.PARTNER,
     ): Result<String>
 
-    suspend fun regenerateInviteCode(oldCode: String, displayName: String): Result<String>
     suspend fun syncMySelfTasksWithPartners(myUid: String, partnerUids: List<String>)
     suspend fun unlinkPartner(
         pairId: String,
@@ -75,6 +127,7 @@ interface TaskDataSource {
         name: String,
         inviteCode: String,
         activeLinks: List<PartnerLink>,
+        allInviteCodes: List<String> = emptyList(),
     ): Result<Unit>
 
     suspend fun updateProfileDetails(
@@ -85,6 +138,7 @@ interface TaskDataSource {
         profileCompleted: Boolean,
         inviteCode: String,
         activeLinks: List<PartnerLink>,
+        allInviteCodes: List<String> = emptyList(),
     ): Result<Unit>
 
     suspend fun markProfileCompleted(): Result<Unit>
@@ -103,4 +157,9 @@ interface TaskDataSource {
     ): Result<Unit>
 
     suspend fun saveAiInsight(insight: GeneratedAiInsight): Result<Unit>
+
+    suspend fun migrateLocalGuestTasks(
+        tasks: List<TaskItem>,
+        myName: String,
+    ): Result<Int> = Result.success(0)
 }

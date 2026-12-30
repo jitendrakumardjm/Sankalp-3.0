@@ -300,4 +300,195 @@ object EnglishStrings : AppStrings {
     override val cdLoginHero = "Sankalp daily task tracker illustration"
     override val cdPartnerSync = "Partner sync illustration"
     override val cdAppLogo = "Sankalp app logo"
+    override val updateDialogTitle = "Update Available"
+    override val updateDialogForceTitle = "Update Required"
+    override val updateVersionBadge = { name: String -> "Version $name" }
+    override val updateCurrentVersionMeta = { current: String -> "Current: v$current" }
+    override val updateDefaultMessage = "A new version of Sankalp is ready with improvements and bug fixes."
+    override val updateNowBtn = "Update Now"
+    override val updateLaterBtn = "Later"
+    override val cdUpdateIcon = "App update icon"
+    override val visibilityLabel = "Task Visibility"
+    override val visibilityPrivate = "Private"
+    override val visibilityShare = "Share"
+    override val visibilityInvite = "Invite"
+    override val visibilityPrivateHint = "Visible only to you."
+    override val visibilityShareHint = "Linked partners can view and remind you (not added to their list)."
+    override val visibilityInviteHint = "Invite a linked partner to do this exact task together."
+    override val scheduleLabel = "Schedule"
+    override val scheduleToday = "Today"
+    override val scheduleTomorrow = "Tomorrow"
+    override val scheduleEveryday = "Everyday"
+    override val invitePartnerPickerLabel = "Invite a partner"
+    override val inviteNoLinkedPartnerHint = "Link a partner in the Partner tab first to send a joint task invite."
+    override val invitePickPartnerError = "Please select a linked partner to invite."
+    override val incomingTaskInvitesHeader: (Int) -> String = { count -> "Task Invites ($count)" }
+    override val incomingTaskInviteTitle: (String) -> String = { name -> "$name invited you to do this together" }
+    override val jointTaskBadge: (String) -> String = { name -> "With $name" }
+    override val jointStatusYou = "You"
+    override val jointStatusWaiting = "Pending"
+    override val snackInviteSent = "Task invite sent! Waiting for partner."
+    override val snackInviteAccepted = "Joint task accepted and added to your list!"
+    override val snackInviteDeclined = "Task invite declined."
+    override val snackInviteAcceptedBy: (String) -> String = { name -> "$name accepted your task invite!" }
+    override val cdVisibilityPrivate = "Private task"
+    override val cdVisibilityShare = "Shared view-only task"
+    override val cdVisibilityInvite = "Joint task invite"
+    override val cdJointTask = "Joint task"
+    override val linkGmailBtn = "Continue with Google / Link Gmail"
+    override val linkGmailCompactHint = "Syncs & preserves your local tasks without signing out."
+    override val snackLocalTasksSynced: (Int) -> String = { count ->
+        if (count == 1) "1 local task synced to your Gmail account!" else "$count local tasks synced to your Gmail account!"
+    }
+    override val avatarPickerTitle = "Or pick a cartoon avatar"
+    override val avatarChooseGalleryBtn = "Choose from Gallery"
+    override val avatarMaleGroupLabel = "Male"
+    override val avatarFemaleGroupLabel = "Female"
+    override val avatarDefaultBadge = "Optional • Tap to switch"
+    override val profileUsernameLabel = "Username"
+    override val accountSwitchOfflineNote = "Offline / Guest Mode active"
+    // Connection Roles, Upgrade Requests & Role Codes
+    override val roleFriend = "Friend"
+    override val rolePartner = "Partner"
+    override val roleFriendDesc = "Shared tasks, task invites & reminders (no chat)"
+    override val rolePartnerDesc = "Full access: shared, invites, reminders & chat"
+    override val roleCodesTitle = "Your 2 Role Invite Codes"
+    override val roleCodesSubtitle = "Share the right code — connections & upgrades always need your approval."
+    override val roleFriendCodeLabel = "Friend Code"
+    override val rolePartnerCodeLabel = "Partner Code"
+    override val roleCodeShareMessage: (String, String) -> String = { role, code ->
+        "Connect with me on Sankalp as my $role! Invite code: $code"
+    }
+    override val roleUpgradeBtn: (String) -> String = { role -> "Request $role Upgrade" }
+    override val roleUpgradePendingBadge: (String) -> String = { role -> "$role pending" }
+    override val roleConnectRequestSent: (String, String) -> String = { name, role ->
+        "$role request sent to $name! Waiting for approval."
+    }
+    override val roleUpgradeRequestSent: (String, String) -> String = { name, role ->
+        "Upgrade request to $role sent to $name!"
+    }
+    override val roleRequestAccepted: (String, String) -> String = { name, role ->
+        "$name is now connected as your $role!"
+    }
+    override val roleRequestDeclined = "Request declined. Existing role unchanged."
+    override val roleIncomingConnectTitle: (String, String) -> String = { name, role ->
+        "$name wants to connect as $role"
+    }
+    override val roleIncomingUpgradeTitle: (String, String, String) -> String = { name, from, to ->
+        "$name requested upgrade: $from → $to"
+    }
+    override val roleIncomingAcceptedNotice: (String, String) -> String = { name, role ->
+        "$name accepted your $role request!"
+    }
+    override val roleViewOnlyFriendNote = "Friend access: Shared tasks, Co-op invites & reminders. Upgrade to Partner for 1-to-1 Chat."
+    override val roleFullPartnerNote = "Full Partner access enabled (including 1-to-1 Chat)."
+    override val roleSendRequestBtn = "Send Request"
+    override val roleCodeRotated: (String, String) -> String = { role, code ->
+        "New $role code ready: $code"
+    }
+    override val roleConnectionsHeader: (Int) -> String = { count -> "Connections ($count)" }
+    override val roleEnterCodeSubtitle = "Enter a Friend or Partner code to send a request. Nothing changes until they tap Accept."
+    override val roleFriendHintShort = "No chat"
+    // Notification Center (Header Bell Icon)
+    override val notificationsTitle = "Notifications"
+    override val notificationsMarkAllRead = "Mark all read"
+    override val notificationsEmptyTitle = "All caught up!"
+    override val notificationsEmptySubtitle = "Requests, task invites, and pending reminders will appear here."
+    override val notificationsSectionRequests: (Int) -> String = { count -> "Connection & Role Requests ($count)" }
+    override val notificationsSectionInvites: (Int) -> String = { count -> "Co-op Task Invites ($count)" }
+    override val notificationsSectionReminders: (Int) -> String = { count -> "Task Reminders ($count)" }
+    override val notificationReminderText: (String) -> String = { title ->
+        "Reminder: Your task '$title' is still pending!"
+    }
+    override val cdNotificationsBell = "Notifications"
+    override val snackAllNotificationsRead = "All notifications marked as read."
+    // Granular Per-Task Recipient Selection
+    override val shareRecipientsLabel = "Choose who can view this task"
+    override val inviteRecipientsLabel = "Choose Friends / Partners to invite"
+    override val recipientSelectAll = "All"
+    override val recipientClear = "Clear"
+    override val recipientNoConnectionsHint = "Connect with someone in the Partner tab first to share tasks."
+    override val recipientSelectedCount: (Int) -> String = { count -> "$count selected" }
+    override val recipientPickOneShareError = "Select at least one person to share with, or choose Private."
+    override val recipientPickOneInviteError = "Select at least one Friend or Partner to invite."
+    // 1-to-1 Partner Chat, Themes, Disappearing Messages & Screenshot Alert
+    override val openChatBtn = "Chat"
+    override val chatSubtitleOnline = "Private Partner Chat"
+    override val chatInputPlaceholder = "Write a message..."
+    override val chatSendCd = "Send message"
+    override val chatMenuCd = "Chat settings"
+    override val chatThemeCd = "Chat theme"
+    override val chatEmptyTitle: (String) -> String = { name -> "Say hello to $name" }
+    override val chatEmptySubtitle = "End-to-synced private partner space with Liquid Glass themes & disappearing modes."
+    override val chatQuickPrompts = listOf("Let's crush today!", "Reminder: Stay on track", "Proud of you!", "Ready for workout?")
+    override val chatThemePickerTitle = "Chat Theme"
+    override val chatThemePickerSubtitle = "Synced live for both partners"
+    override val chatThemeGreenGlass = "Default Green Glass"
+    override val chatThemeOceanBlue = "Ocean Blue"
+    override val chatThemeMidnightPurple = "Midnight Purple"
+    override val chatThemeWarmAmber = "Warm Amber"
+    override val chatThemeStealthDark = "Stealth Matte Dark"
+    override val chatDisappearingTitle = "Disappearing Messages"
+    override val chatDisappearingSubtitle = "Choose how long new messages stay visible"
+    override val chatModeOffTitle = "Off (Keep Messages)"
+    override val chatModeOffDesc = "Messages stay saved normally until deleted."
+    override val chatMode24hTitle = "24 Hours"
+    override val chatMode24hDesc = "Messages expire and delete 24 hours after sending."
+    override val chatModeVanishTitle = "Auto / Vanish Mode"
+    override val chatModeVanishDesc = "Messages disappear after viewing once the receiver leaves chat."
+    override val chatModeOffBadge = "Off"
+    override val chatMode24hBadge = "24h"
+    override val chatModeVanishBadge = "Vanish"
+    override val chatNoticeModeOff = "Disappearing messages turned off"
+    override val chatNoticeMode24h = "Disappearing messages set to 24 hours"
+    override val chatNoticeModeVanish = "Vanish mode enabled — messages disappear after viewing"
+    override val chatScreenshotAlertText: (String) -> String = { name ->
+        "$name may have taken a screenshot."
+    }
+    override val chatScreenshotToast = "Screenshot detected — partner notified."
+    override val chatBlockScreenshotsTitle = "Block Screenshots"
+    override val chatBlockScreenshotsSubtitle = "Prevent screenshots & screen recording on this chat (FLAG_SECURE)"
+    override val chatBlockScreenshotsOnToast = "Screenshots blocked in this chat."
+    override val chatBlockScreenshotsOffToast = "Screenshots allowed again."
+    override val chatVanishExitNote = "Vanish messages disappear when you leave this chat."
+    override val chatSeenLabel = "Seen"
+    override val chatMessageSentError = "Could not send message. Check your connection."
+    // Task form, Yesterday/Today summary, Profile analysis cards, Reminders manager, Partner detail
+    override val yesterdayEmptyMessage = "Sorry, you did not add any tasks yesterday."
+    override val summaryTotalTasks = "Total Tasks"
+    override val summaryCompleted = "Completed"
+    override val summaryPending = "Pending"
+    override val summaryMissed = "Missed"
+    override val schedulePickDate = "Pick Date"
+    override val scheduleCustomDateLabel: (String) -> String = { date -> "Date: $date" }
+    override val taskReminderToggleTitle = "Reminder"
+    override val taskAlarmToggleTitle = "Alarm"
+    override val taskReminderTimesLabel = "Reminder Times"
+    override val taskAddReminderTimeBtn = "Add Time"
+    override val taskRepeatCountLabel = "Repeat Count"
+    override val taskRepeatCountValue: (Int) -> String = { count -> if (count == 1) "1 time" else "$count times" }
+    override val taskTargetTimeMinutesLabel = "Target Time (in minutes)"
+    override val taskTargetTimePlaceholder = "e.g., 30"
+    override val profileHistoryCardTitle = "History & Analysis"
+    override val profileHistoryCardSubtitle = "21-day heatmap, completion rates & missed reasons"
+    override val profileAiCardTitle = "AI Summary & Suggestions"
+    override val profileAiCardSubtitle = "Smart insights, strengths & tailored tips"
+    override val activeTaskRemindersTitle = "Active Task Reminders & Alarms"
+    override val activeTaskRemindersEmpty = "No active reminders or alarms on your tasks yet."
+    override val reminderSkipTodayBtn = "Skip"
+    override val reminderSkippedTodayBadge = "Skipped today"
+    override val reminderPausedBadge = "Paused"
+    override val reminderDeleteCd = "Remove reminder"
+    override val reminderResumedSnack = "Reminder turned on."
+    override val reminderPausedSnack = "Reminder paused."
+    override val reminderSkippedTodaySnack = "Reminder skipped for today."
+    override val reminderDeletedSnack = "Reminder removed from task."
+    override val reminderUpdateFailedSnack = "Could not update reminder."
+    override val partnerListTitle = "Your Circle"
+    override val partnerListEmptyHint = "Tap above to enter a Friend or Partner code and connect."
+    override val partnerDetailSharedTasksTitle = "Shared Tasks"
+    override val partnerDetailNoSharedTasks = "No tasks shared for this day."
+    override val cdBack = "Back"
+    override val taskRepeatBadge: (Int) -> String = { count -> "${count}x" }
+    override val taskMultipleTimesCount: (Int) -> String = { count -> "$count times" }
 }

@@ -1,0 +1,91 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Backdrop -->
+    <path android:pathData="M0,0h96v96h-96z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="96"
+                android:endY="96"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#FF1E6E64" android:offset="0" />
+                <item android:color="#FF0E3835" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Soft inner glow -->
+    <path
+        android:fillColor="#26A6FFE8"
+        android:pathData="M48,14a32,32 0 1,0 0,64a32,32 0 1,0 0,-64z" />
+    <!-- Back hair bob -->
+    <path
+        android:fillColor="#FF2B1F24"
+        android:pathData="M23,44 C22,22 33,14 48,14 C63,14 74,22 73,44 C73,58 70,68 65,70 L31,70 C26,68 23,58 23,44 Z" />
+    <!-- Top shoulders -->
+    <path
+        android:fillColor="#FF3DC795"
+        android:pathData="M18,96 C20,76 32,68 48,68 C64,68 76,76 78,96 Z" />
+    <!-- Scoop neckline -->
+    <path
+        android:fillColor="#FFF5C29D"
+        android:pathData="M36,69 C40,78 56,78 60,69 L54,65 L42,65 Z" />
+    <!-- Necklace pendant -->
+    <path
+        android:fillColor="#FFFFE29A"
+        android:pathData="M48,73a2.2,2.2 0 1,0 0,4.4a2.2,2.2 0 1,0 0,-4.4z" />
+    <!-- Neck -->
+    <path
+        android:fillColor="#FFEAB089"
+        android:pathData="M43,58h10v11a5,5 0 0,1 -10,0z" />
+    <!-- Face -->
+    <path
+        android:fillColor="#FFF5C29D"
+        android:pathData="M48,23 C36,23 30,32 30,44 C30,56 38,64 48,64 C58,64 66,56 66,44 C66,32 60,23 48,23 Z" />
+    <!-- Soft cheeks -->
+    <path
+        android:fillColor="#4AE88190"
+        android:pathData="M36,49a4,2.5 0 1,0 0,5a4,2.5 0 1,0 0,-5z M60,49a4,2.5 0 1,0 0,5a4,2.5 0 1,0 0,-5z" />
+    <!-- Front bangs & side locks -->
+    <path
+        android:fillColor="#FF2B1F24"
+        android:pathData="M28,44 C28,28 36,20 48,20 C60,20 68,28 68,44 C66,35 60,29 52,29 C46,32 37,33 31,34 C29,37 29,40 28,44 Z" />
+    <!-- Hair shine -->
+    <path
+        android:fillColor="#FF48363E"
+        android:pathData="M37,22 C44,19 54,19 60,24 C53,22 44,22 37,25 Z" />
+    <!-- Earrings -->
+    <path
+        android:fillColor="#FFFFDE89"
+        android:pathData="M29,51a2.2,2.2 0 1,0 0,4.4a2.2,2.2 0 1,0 0,-4.4z M67,51a2.2,2.2 0 1,0 0,4.4a2.2,2.2 0 1,0 0,-4.4z" />
+    <!-- Eyebrows -->
+    <path
+        android:pathData="M36,39 Q40,37 44,39 M52,39 Q56,37 60,39"
+        android:strokeColor="#FF2B1F24"
+        android:strokeLineCap="round"
+        android:strokeWidth="2" />
+    <!-- Eyes -->
+    <path
+        android:fillColor="#FF1F1A1C"
+        android:pathData="M40,43.5a2.8,3.1 0 1,0 0,6.2a2.8,3.1 0 1,0 0,-6.2z M56,43.5a2.8,3.1 0 1,0 0,6.2a2.8,3.1 0 1,0 0,-6.2z" />
+    <!-- Lashes -->
+    <path
+        android:pathData="M37,44 L35.5,42.5 M59,44 L60.5,42.5"
+        android:strokeColor="#FF1F1A1C"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.6" />
+    <!-- Eye sparkles -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M41,44.8a1,1 0 1,0 0,2a1,1 0 1,0 0,-2z M57,44.8a1,1 0 1,0 0,2a1,1 0 1,0 0,-2z" />
+    <!-- Smile -->
+    <path
+        android:pathData="M43,55.5 Q48,60 53,55.5"
+        android:strokeColor="#FFC05E66"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.3" />
+</vector>

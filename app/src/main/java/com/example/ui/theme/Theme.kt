@@ -20,6 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -39,8 +41,8 @@ data class GlassStyle(
     fun cardFill(base: Color): Color {
         if (!enabled) return base
         val alpha = when {
-            isDark && hasPoster -> 0.58f
-            isDark -> 0.80f
+            isDark && hasPoster -> 0.56f
+            isDark -> 0.72f
             hasPoster -> 0.68f
             else -> 0.84f
         }
@@ -52,7 +54,12 @@ data class GlassStyle(
      */
     fun tintedCardFill(base: Color): Color {
         if (!enabled) return base
-        val alpha = if (hasPoster) 0.54f else 0.62f
+        val alpha = when {
+            isDark && hasPoster -> 0.52f
+            isDark -> 0.60f
+            hasPoster -> 0.54f
+            else -> 0.62f
+        }
         return base.copy(alpha = alpha)
     }
 
@@ -62,8 +69,8 @@ data class GlassStyle(
     fun barFill(base: Color): Color {
         if (!enabled) return base
         val alpha = when {
-            isDark && hasPoster -> 0.52f
-            isDark -> 0.82f
+            isDark && hasPoster -> 0.50f
+            isDark -> 0.74f
             hasPoster -> 0.62f
             else -> 0.86f
         }
@@ -75,7 +82,7 @@ data class GlassStyle(
      */
     fun dialogFill(base: Color): Color {
         if (!enabled) return base
-        return base.copy(alpha = if (hasPoster) 0.88f else 0.94f)
+        return base.copy(alpha = if (hasPoster) 0.88f else 0.92f)
     }
 
     /**
@@ -84,7 +91,7 @@ data class GlassStyle(
     fun border(width: Dp = 1.dp): BorderStroke? {
         if (!enabled) return null
         val color = if (isDark) {
-            Color.White.copy(alpha = if (hasPoster) 0.22f else 0.14f)
+            Color.White.copy(alpha = if (hasPoster) 0.24f else 0.16f)
         } else {
             Color.White.copy(alpha = if (hasPoster) 0.68f else 0.55f)
         }
@@ -95,7 +102,7 @@ data class GlassStyle(
      * Subtle divider line between glass bar and scrolling body.
      */
     fun barEdgeColor(): Color = if (isDark) {
-        Color.White.copy(alpha = if (hasPoster) 0.16f else 0.10f)
+        Color.White.copy(alpha = if (hasPoster) 0.18f else 0.12f)
     } else {
         Color.White.copy(alpha = if (hasPoster) 0.55f else 0.45f)
     }
@@ -480,21 +487,38 @@ fun BackdropPosterLayer(
                 }
             }
             appearance.frostedGlassEnabled -> {
-                // Subtle ambient glow orbs so Frosted Glass still looks dimensional without a poster.
-                val glow1 = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.11f)
-                val glow2 = MaterialTheme.colorScheme.secondary.copy(alpha = if (isDark) 0.12f else 0.09f)
+                // Layered ambient glow orbs so Dark Mirror Glass & Light Frosted Glass look dimensional immediately.
+                val primaryGlow = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.12f)
+                val primarySoft = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.08f else 0.04f)
+                val secondaryGlow = MaterialTheme.colorScheme.secondary.copy(alpha = if (isDark) 0.14f else 0.08f)
+                val tertiaryGlow = MaterialTheme.colorScheme.tertiary.copy(alpha = if (isDark) 0.12f else 0.06f)
+                val bgBase = MaterialTheme.colorScheme.background
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    glow1,
-                                    MaterialTheme.colorScheme.background,
-                                    glow2,
-                                ),
-                            ),
-                        ),
+                        .drawWithCache {
+                            val topLeftOrb = Brush.radialGradient(
+                                colors = listOf(primaryGlow, primarySoft, Color.Transparent),
+                                center = Offset(size.width * 0.16f, size.height * 0.08f),
+                                radius = size.maxDimension * 0.62f,
+                            )
+                            val midRightOrb = Brush.radialGradient(
+                                colors = listOf(tertiaryGlow, Color.Transparent),
+                                center = Offset(size.width * 0.92f, size.height * 0.42f),
+                                radius = size.maxDimension * 0.48f,
+                            )
+                            val bottomOrb = Brush.radialGradient(
+                                colors = listOf(secondaryGlow, Color.Transparent),
+                                center = Offset(size.width * 0.72f, size.height * 0.92f),
+                                radius = size.maxDimension * 0.56f,
+                            )
+                            onDrawBehind {
+                                drawRect(color = bgBase)
+                                drawRect(brush = topLeftOrb)
+                                drawRect(brush = midRightOrb)
+                                drawRect(brush = bottomOrb)
+                            }
+                        },
                 )
             }
         }

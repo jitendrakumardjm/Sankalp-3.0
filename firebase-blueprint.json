@@ -13,7 +13,9 @@
         "age": { "type": "integer", "description": "Optional user age (5-120)." },
         "gender": { "type": "string", "enum": ["MALE", "FEMALE", "OTHER"], "description": "Optional user gender selection." },
         "profileCompleted": { "type": "boolean", "description": "Whether the user completed or skipped the post-sign-in profile screen." },
-        "inviteCode": { "type": "string", "description": "Unique 6-character uppercase alphanumeric invite code." },
+        "inviteCode": { "type": "string", "description": "Unique 6-character uppercase alphanumeric invite code (legacy alias for partnerCode)." },
+        "friendCode": { "type": "string", "description": "Unique 6-character code for Friend (shared tasks, invites & reminders, no chat) connections." },
+        "partnerCode": { "type": "string", "description": "Unique 6-character code for Partner (full access including 1-to-1 chat) connections." },
         "partnerUid": { "type": "string", "description": "Optional linked partner UID." },
         "partnerName": { "type": "string", "description": "Optional linked partner display name." },
         "reminderEnabled": { "type": "boolean", "description": "Whether automatic incomplete task reminders are enabled." },
@@ -36,6 +38,7 @@
         "code": { "type": "string", "description": "6-character uppercase alphanumeric invite code." },
         "ownerUid": { "type": "string", "description": "UID of the user who owns this invite code." },
         "ownerName": { "type": "string", "description": "Public display name shown when linking." },
+        "role": { "type": "string", "enum": ["FRIEND", "PARTNER"], "description": "Role tier granted by this invite code." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
       },
       "required": ["code", "ownerUid", "ownerName", "createdAt"]
@@ -52,6 +55,8 @@
         "userBUid": { "type": "string", "description": "Lexicographically larger UID in the pair." },
         "userBName": { "type": "string", "description": "Display name of user B." },
         "userBPhotoBase64": { "type": "string", "description": "Optional compressed Base64 DP of user B visible only to paired partner A." },
+        "role": { "type": "string", "enum": ["FRIEND", "PARTNER"], "description": "Mutual connection role tier (defaults to PARTNER when absent)." },
+        "lastRoleRequestId": { "type": "string", "description": "ID of the accepted roleRequests document authorizing the latest role." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
       },
@@ -74,7 +79,17 @@
         "targetMinutes": { "type": "integer", "description": "Optional target duration in minutes (0-600)." },
         "missedReason": { "type": "string", "description": "Optional reason why the task was marked as missed (max 160 chars)." },
         "reminderType": { "type": "string", "enum": ["NOTIFICATION", "ALARM"], "description": "Optional reminder alert type: NOTIFICATION (bell) or ALARM (AlarmManager)." },
-        "reminderTime": { "type": "string", "description": "Optional scheduled reminder time formatted as HH:mm (24-hour)." },
+        "reminderTime": { "type": "string", "description": "Optional primary scheduled reminder time formatted as HH:mm (24-hour)." },
+        "reminderTimes": { "type": "array", "description": "Optional list of up to 12 reminder times formatted as HH:mm (24-hour)." },
+        "reminderRepeatCount": { "type": "integer", "description": "Optional reminder repeat count (1-10)." },
+        "reminderActive": { "type": "boolean", "description": "Whether the task's reminder/alarm is currently enabled." },
+        "reminderSkippedDate": { "type": "string", "description": "Optional ISO date yyyy-MM-dd when the task's reminder is skipped for the day." },
+        "visibility": { "type": "string", "enum": ["PRIVATE", "SHARE", "INVITE"], "description": "Task visibility mode: PRIVATE (owner only), SHARE (view-only to selected recipients), INVITE (joint co-op task)." },
+        "sharedWithIds": { "type": "array", "description": "Optional list of explicitly selected connected recipient UIDs allowed to see or receive this task." },
+        "jointGroupId": { "type": "string", "description": "Shared identifier linking creator and partner copies of an accepted joint task." },
+        "jointPartnerUid": { "type": "string", "description": "UID of the linked co-op partner for a joint task." },
+        "jointPartnerName": { "type": "string", "description": "Display name of the linked co-op partner for a joint task." },
+        "scheduleType": { "type": "string", "enum": ["Today", "Tomorrow", "Everyday"], "description": "Optional schedule tag for invited/joint tasks." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
       },
@@ -95,6 +110,95 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
       },
       "required": ["userId", "summary", "easyTasks", "needsWork", "tips", "completionRate", "createdAt", "updatedAt"]
+    },
+    "AppUpdateConfig": {
+      "title": "AppUpdateConfig",
+      "description": "Public read-only remote in-app update configuration managed in Firebase Console.",
+      "type": "object",
+      "properties": {
+        "latest_version_code": { "type": "integer", "description": "Latest published Android versionCode (int64)." },
+        "latest_version_name": { "type": "string", "description": "Human-readable latest version name (e.g. '1.1')." },
+        "download_url": { "type": "string", "description": "HTTPS URL opened in default browser/downloader." },
+        "force_update": { "type": "boolean", "description": "If true, hides dismiss button and requires updating." },
+        "update_message": { "type": "string", "description": "Short message describing what is new in the update." }
+      },
+      "required": ["latest_version_code", "latest_version_name", "download_url", "force_update", "update_message"]
+    },
+    "TaskInvite": {
+      "title": "TaskInvite",
+      "description": "Co-op task invitation sent between two linked partners.",
+      "type": "object",
+      "properties": {
+        "taskTitle": { "type": "string", "description": "Title of the invited task." },
+        "taskNotes": { "type": "string", "description": "Optional notes." },
+        "category": { "type": "string", "enum": ["GENERAL", "WORKOUT", "STUDY"], "description": "Task category." },
+        "scheduleType": { "type": "string", "enum": ["Today", "Tomorrow", "Everyday"], "description": "Schedule mode." },
+        "dateKey": { "type": "string", "description": "ISO local date yyyy-MM-dd." },
+        "time": { "type": "string", "description": "Optional HH:mm time." },
+        "targetMinutes": { "type": "integer", "description": "Optional target duration in minutes." },
+        "reminderType": { "type": "string", "enum": ["NOTIFICATION", "ALARM"], "description": "Alert type." },
+        "senderId": { "type": "string", "description": "UID of the sender." },
+        "senderName": { "type": "string", "description": "Display name of the sender." },
+        "receiverId": { "type": "string", "description": "UID of the invited partner." },
+        "receiverName": { "type": "string", "description": "Display name of the invited partner (set on accept)." },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"], "description": "Invitation status." },
+        "originalTaskId": { "type": "string", "description": "Creator task ID." },
+        "jointGroupId": { "type": "string", "description": "Shared group ID linking both partners' joint tasks." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["taskTitle", "scheduleType", "senderId", "senderName", "receiverId", "status", "originalTaskId", "jointGroupId", "createdAt", "updatedAt"]
+    },
+    "RoleRequest": {
+      "title": "RoleRequest",
+      "description": "Mutual-approval connection request or role upgrade request between two users.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "description": "UID of requester." },
+        "senderName": { "type": "string", "description": "Display name of requester." },
+        "senderPhotoBase64": { "type": "string", "description": "Optional avatar/Base64 DP of requester." },
+        "receiverId": { "type": "string", "description": "UID of recipient who must accept or decline." },
+        "receiverName": { "type": "string", "description": "Display name of recipient (set on accept)." },
+        "pairId": { "type": "string", "description": "Canonical sorted pair document ID." },
+        "requestType": { "type": "string", "enum": ["CONNECT", "UPGRADE"], "description": "Whether this is a new connection or role upgrade request." },
+        "currentRole": { "type": "string", "enum": ["FRIEND", "PARTNER"], "description": "Existing role for upgrade requests." },
+        "requestedRole": { "type": "string", "enum": ["FRIEND", "PARTNER"], "description": "Target role requiring mutual acceptance." },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"], "description": "Request status." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["senderId", "senderName", "receiverId", "pairId", "requestType", "requestedRole", "status", "createdAt", "updatedAt"]
+    },
+    "ChatMetadata": {
+      "title": "ChatMetadata",
+      "description": "Per-chat theme and disappearing message configuration shared between two PARTNER-linked users.",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string", "description": "Canonical sorted pair document ID." },
+        "memberUids": { "type": "array", "description": "Sorted two-element list of PARTNER UIDs." },
+        "theme": { "type": "string", "enum": ["GREEN_GLASS", "OCEAN_BLUE", "MIDNIGHT_PURPLE", "WARM_AMBER", "STEALTH_DARK"], "description": "Synced Liquid Glass chat theme." },
+        "disappearingMode": { "type": "string", "enum": ["OFF", "HOURS_24", "VANISH"], "description": "Active disappearing messages policy." },
+        "updatedByUid": { "type": "string", "description": "UID of partner who last updated theme or disappearing mode." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["chatId", "memberUids", "theme", "disappearingMode", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Single message or system privacy/mode notice inside a 1-to-1 Partner Chat.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "description": "UID of sender." },
+        "senderName": { "type": "string", "description": "Display name of sender." },
+        "text": { "type": "string", "description": "Message text or system notice (1-1000 chars)." },
+        "messageType": { "type": "string", "enum": ["TEXT", "SYSTEM_MODE_CHANGE", "SYSTEM_SCREENSHOT_ALERT"], "description": "Message rendering type." },
+        "disappearingMode": { "type": "string", "enum": ["OFF", "HOURS_24", "VANISH"], "description": "Disappearing mode active when sent." },
+        "expiresAt": { "type": "string", "format": "date-time", "description": "Optional future expiration timestamp for 24-hour mode." },
+        "seenByUids": { "type": "array", "description": "List of member UIDs who have viewed this message (used for vanish cleanup)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["senderId", "senderName", "text", "messageType", "disappearingMode", "createdAt"]
     }
   },
   "firestore": {
@@ -104,19 +208,39 @@
     },
     "/inviteCodes/{code}": {
       "schema": { "$ref": "#/entities/InviteCode" },
-      "description": "Exact-code lookup table mapping 6-char invite codes to owner UID and display name."
+      "description": "Exact-code lookup table mapping 6-char role-specific invite codes to owner UID, display name, and role."
     },
     "/partnerLinks/{pairId}": {
       "schema": { "$ref": "#/entities/PartnerLink" },
-      "description": "Symmetric link document between two partners."
+      "description": "Symmetric link document between two connected users with mutually approved role tier."
     },
     "/tasks/{taskId}": {
       "schema": { "$ref": "#/entities/TaskItem" },
-      "description": "Daily, workout, and study tasks synced between owner and linked partner."
+      "description": "Daily, workout, and study tasks synced strictly to explicitly selected recipients."
     },
     "/aiInsights/{userId}": {
       "schema": { "$ref": "#/entities/AiInsight" },
       "description": "Latest AI smart suggestions persisted per user."
+    },
+    "/app_config/update": {
+      "schema": { "$ref": "#/entities/AppUpdateConfig" },
+      "description": "Public read-only remote update metadata checked on app launch without requiring login."
+    },
+    "/taskInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/TaskInvite" },
+      "description": "Co-op task invitations between linked Buddies/Partners."
+    },
+    "/roleRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/RoleRequest" },
+      "description": "Mutual-approval connection and role upgrade requests."
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatMetadata" },
+      "description": "Synced 1-to-1 Partner Chat metadata (theme and disappearing messages)."
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages and system notices within a 1-to-1 Partner Chat."
     }
   }
 }

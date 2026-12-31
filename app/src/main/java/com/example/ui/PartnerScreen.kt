@@ -2,6 +2,9 @@ package com.example.ui
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -37,6 +41,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Upgrade
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -60,6 +65,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +82,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.AuthorStoriesGroup
 import com.example.data.ConnectionRole
 import com.example.data.DateKeys
 import com.example.data.DayFilter
@@ -82,8 +91,10 @@ import com.example.data.PartnerLink
 import com.example.data.RoleRequest
 import com.example.data.RoleRequestStatus
 import com.example.data.RoleRequestType
+import com.example.data.StoryRepository
 import com.example.data.TaskItem
 import com.example.data.TaskStatus
+import com.example.data.TaskVisibility
 import com.example.data.UserProfile
 import com.example.i18n.appStrings
 import com.example.i18n.localizedDescription
@@ -94,8 +105,10 @@ import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.glassSpecularHighlight
 import com.example.ui.theme.glassStyle
 import com.example.viewmodel.DataUiState
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 
-private enum class PartnerTopTab { NEW, CIRCLE }
+enum class PartnerTopTab { NEW, CIRCLE }
 
 @Composable
 fun PartnerScreen(
@@ -118,19 +131,175 @@ fun PartnerScreen(
     onSetStatus: (String, TaskStatus) -> Unit,
     onOpenPartnerDetail: (PartnerLink) -> Unit,
     onNotifyCopied: () -> Unit,
+    onTopTabChanged: ((PartnerTopTab) -> Unit)? = null,
+    storyRepository: StoryRepository? = null,
+    onUpdateProfilePhoto: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val s = appStrings()
     val glass = glassStyle()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
     val profile = (profileState as? DataUiState.Success)?.data
     val partnerLinks = (partnerLinksState as? DataUiState.Success)?.data.orEmpty()
-    val dayLabel = selectedDay.localizedLabel(s)
-
     var codeInput by remember { mutableStateOf("") }
-    var selectedTopTab by remember { mutableStateOf(PartnerTopTab.NEW) }
+    var selectedTopTab by remember { mutableStateOf(PartnerTopTab.CIRCLE) }
+    androidx.compose.runtime.LaunchedEffect(selectedTopTab) {
+        onTopTabChanged?.invoke(selectedTopTab)
+    }
     var selectedConnectRole by remember { mutableStateOf<ConnectionRole?>(null) }
+
+    // 24-hour Circle Stories state
+    val storiesFlow = remember(userId, storyRepository, isOfflineGuest) {
+        if (isOfflineGuest || storyRepository == null || userId.isBlank()) {
+            flowOf(emptyList())
+        } else {
+            storyRepository.observeActiveStories(userId)
+        }
+    }
+    val activeStories by storiesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val storyGroups = remember(activeStories, userId, partnerLinks, profile) {
+        val grouped = activeStories.groupBy { it.authorUid }
+        val list = mutableListOf<AuthorStoriesGroup>()
+        grouped[userId]?.takeIf { it.isNotEmpty() }?.let { mine ->
+            list.add(
+                AuthorStoriesGroup(
+                    authorUid = userId,
+                    authorName = profile?.displayName?.ifBlank { s.storiesYourStory } ?: s.storiesYourStory,
+                    authorPhotoUrl = profile?.photoBase64 ?: profile?.photoUrl,
+                    stories = mine,
+                    isMine = true,
+                )
+            )
+        }
+        grouped.filterKeys { it != userId }.forEach { (authorUid, items) ->
+            val link = partnerLinks.firstOrNull { it.partnerUidFor(userId) == authorUid }
+            val sample = items.first()
+            list.add(
+                AuthorStoriesGroup(
+                    authorUid = authorUid,
+                    authorName = link?.partnerNameFor(userId)?.ifBlank { sample.authorName } ?: sample.authorName,
+                    authorPhotoUrl = link?.partnerPhotoBase64For(userId) ?: sample.authorPhotoUrl,
+                    stories = items,
+                    isMine = false,
+                )
+            )
+        }
+        list
+    }
+    var showCreateStorySheet by remember { mutableStateOf(false) }
+    var showMyStoryActions by remember { mutableStateOf(false) }
+    var viewingStoryGroup by remember { mutableStateOf<AuthorStoriesGroup?>(null) }
+    var isPostingStory by remember { mutableStateOf(false) }
+    var isUpdatingDp by remember { mutableStateOf(false) }
+    val connectedFriendUids = remember(partnerLinks, userId) {
+        partnerLinks.mapNotNull { it.partnerUidFor(userId) }.distinct()
+    }
+
+    val dpPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null && onUpdateProfilePhoto != null) {
+            isUpdatingDp = true
+            scope.launch {
+                com.example.data.ProfilePhotoHelper.encodeUriToBase64(context, uri)
+                    .onSuccess { encoded ->
+                        onUpdateProfilePhoto(encoded)
+                    }
+                    .onFailure {
+                        android.widget.Toast.makeText(context, s.profilePhotoError, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                isUpdatingDp = false
+            }
+        }
+    }
+
+    if (showMyStoryActions) {
+        val myGroup = storyGroups.firstOrNull { it.isMine }
+        val hasActive = myGroup != null && myGroup.stories.isNotEmpty()
+        MyStoryActionSheet(
+            myDisplayName = profile?.displayName?.ifBlank { s.storiesYourStory } ?: s.storiesYourStory,
+            myPhotoBase64 = profile?.photoBase64,
+            myPhotoUrl = if (profile?.photoBase64 == null) profile?.photoUrl else null,
+            hasActiveStory = hasActive,
+            isUpdatingDp = isUpdatingDp,
+            onAddStory = { showCreateStorySheet = true },
+            onChangeDp = {
+                dpPhotoPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onViewStory = {
+                if (myGroup != null) viewingStoryGroup = myGroup
+            },
+            onDismiss = { showMyStoryActions = false },
+        )
+    }
+
+    if (showCreateStorySheet && storyRepository != null) {
+        CreateStorySheet(
+            isPosting = isPostingStory,
+            onPostText = { text, gradientId ->
+                isPostingStory = true
+                scope.launch {
+                    storyRepository.postTextStory(
+                        authorName = profile?.displayName?.ifBlank { s.defaultPartnerName } ?: s.defaultPartnerName,
+                        authorPhotoUrl = profile?.photoBase64 ?: profile?.photoUrl,
+                        text = text,
+                        gradientId = gradientId,
+                        connectedUids = connectedFriendUids,
+                    ).onSuccess {
+                        showCreateStorySheet = false
+                        android.widget.Toast.makeText(context, s.storiesPostedToast, android.widget.Toast.LENGTH_SHORT).show()
+                    }.onFailure {
+                        android.widget.Toast.makeText(context, s.storiesPostError, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    isPostingStory = false
+                }
+            },
+            onPostImage = { base64 ->
+                isPostingStory = true
+                scope.launch {
+                    storyRepository.postImageStory(
+                        authorName = profile?.displayName?.ifBlank { s.defaultPartnerName } ?: s.defaultPartnerName,
+                        authorPhotoUrl = profile?.photoBase64 ?: profile?.photoUrl,
+                        base64Image = base64,
+                        connectedUids = connectedFriendUids,
+                    ).onSuccess {
+                        showCreateStorySheet = false
+                        android.widget.Toast.makeText(context, s.storiesPostedToast, android.widget.Toast.LENGTH_SHORT).show()
+                    }.onFailure {
+                        android.widget.Toast.makeText(context, s.storiesPostError, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    isPostingStory = false
+                }
+            },
+            onDismiss = { showCreateStorySheet = false },
+        )
+    }
+
+    viewingStoryGroup?.let { group ->
+        val freshGroup = storyGroups.firstOrNull { it.authorUid == group.authorUid }
+        if (freshGroup == null || freshGroup.stories.isEmpty()) {
+            viewingStoryGroup = null
+        } else {
+            StoryViewerDialog(
+                group = freshGroup,
+                onDeleteStory = { storyId ->
+                    if (storyRepository != null) {
+                        scope.launch {
+                            storyRepository.deleteStory(storyId)
+                                .onSuccess {
+                                    android.widget.Toast.makeText(context, s.storiesDeletedToast, android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                        }
+                    }
+                },
+                onDismiss = { viewingStoryGroup = null },
+            )
+        }
+    }
 
     val allTasks = (tasksState as? DataUiState.Success)?.data.orEmpty()
     val pendingIncomingRoleRequests = remember(roleRequests, userId) {
@@ -143,19 +312,6 @@ fun PartnerScreen(
             it.ownerUid == userId && it.parsedStatus == TaskStatus.PENDING_APPROVAL
         }
     }
-    val activeDateKey = DateKeys.keyForOffset(selectedDay.offsetDays)
-
-    val myDayTasks = remember(allTasks, userId, activeDateKey) {
-        allTasks.filter {
-            it.ownerUid == userId &&
-                it.dateKey == activeDateKey &&
-                it.parsedStatus != TaskStatus.PENDING_APPROVAL &&
-                it.parsedStatus != TaskStatus.REJECTED
-        }
-    }
-    val myDone = myDayTasks.count { it.parsedStatus == TaskStatus.COMPLETED }
-    val myPending = myDayTasks.count { it.parsedStatus == TaskStatus.PENDING }
-    val myMissed = myDayTasks.count { it.parsedStatus == TaskStatus.MISSED }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -227,20 +383,12 @@ fun PartnerScreen(
                 return@LazyColumn
             }
 
-            // 2 clean side-by-side selectable boxes: "New" and "Your Circle"
+            // 2 clean side-by-side selectable boxes: "People" and "Add New"
             item(key = "partner_top_boxes") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    PartnerTopBox(
-                        title = s.partnerTabNew,
-                        icon = Icons.Rounded.PersonAdd,
-                        selected = selectedTopTab == PartnerTopTab.NEW,
-                        onClick = { selectedTopTab = PartnerTopTab.NEW },
-                        testTag = "partner_box_new",
-                        modifier = Modifier.weight(1f),
-                    )
                     PartnerTopBox(
                         title = if (partnerLinks.isNotEmpty()) {
                             "${s.partnerTabCircle} (${partnerLinks.size})"
@@ -251,6 +399,14 @@ fun PartnerScreen(
                         selected = selectedTopTab == PartnerTopTab.CIRCLE,
                         onClick = { selectedTopTab = PartnerTopTab.CIRCLE },
                         testTag = "partner_box_circle",
+                        modifier = Modifier.weight(1f),
+                    )
+                    PartnerTopBox(
+                        title = s.partnerTabNew,
+                        icon = Icons.Rounded.PersonAdd,
+                        selected = selectedTopTab == PartnerTopTab.NEW,
+                        onClick = { selectedTopTab = PartnerTopTab.NEW },
+                        testTag = "partner_box_new",
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -290,6 +446,23 @@ fun PartnerScreen(
                     )
                 }
             } else {
+                // Compact Instagram-style horizontal Stories bar at the top of Circle -> People
+                if (!isOfflineGuest && storyRepository != null) {
+                    item(key = "circle_stories_bar_item") {
+                        StoriesBar(
+                            myUserId = userId,
+                            myDisplayName = profile?.displayName?.ifBlank { s.storiesYourStory } ?: s.storiesYourStory,
+                            myPhotoBase64 = profile?.photoBase64,
+                            myPhotoUrl = if (profile?.photoBase64 == null) profile?.photoUrl else null,
+                            storyGroups = storyGroups,
+                            onMyStoryTap = { _ ->
+                                showMyStoryActions = true
+                            },
+                            onOpenGroup = { group -> viewingStoryGroup = group },
+                        )
+                    }
+                }
+
                 if (partnerLinks.isEmpty()) {
                     item(key = "partner_empty_hint") {
                         Surface(
@@ -525,54 +698,6 @@ fun PartnerScreen(
                     }
                 }
             }
-
-            // My own daily progress summary pill
-            item(key = "my_summary_pill") {
-                val myPct = if (myDayTasks.isEmpty()) 0 else (myDone * 100) / myDayTasks.size
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = glass.border() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .glassSpecularHighlight(cornerRadius = 18.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        UserAvatar(
-                            name = profile?.displayName ?: s.appName,
-                            photoBase64 = profile?.photoBase64,
-                            photoUrl = profile?.photoUrl,
-                            size = 40.dp,
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = s.myDaySummaryTitle(dayLabel),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = s.statsLine(myDone, myPending, myMissed),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        CircularProgressRing(
-                            percent = myPct,
-                            accentColor = SuccessGreen,
-                            size = 48.dp,
-                            strokeWidth = 5.dp,
-                        )
-                    }
-                }
-            }
         }
     }
 }
@@ -660,39 +785,79 @@ fun PartnerDetailScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BackHandler { onBack() }
-
     val s = appStrings()
     val glass = glassStyle()
     val partnerUid = link.partnerUidFor(userId)
     val partnerName = link.partnerNameFor(userId)?.ifBlank { s.defaultPartnerName } ?: s.defaultPartnerName
     val role = link.parsedRole
-    val nextUpgradeRole = role.nextUpgradeRole()
-    val dayLabel = selectedDay.localizedLabel(s)
     val activeDateKey = DateKeys.keyForOffset(selectedDay.offsetDays)
 
+    var showTasksView by rememberSaveable(link.id) { mutableStateOf(false) }
+    var showUnlinkDialog by remember { mutableStateOf(false) }
+
+    val handleBack: () -> Unit = {
+        if (showTasksView) {
+            showTasksView = false
+        } else {
+            onBack()
+        }
+    }
+    BackHandler(onBack = handleBack)
+
     val allTasks = (tasksState as? DataUiState.Success)?.data.orEmpty()
-    val partnerDayTasks = remember(allTasks, partnerUid, activeDateKey) {
+
+    // Friend-owned non-rejected tasks for the selected date (real-time Firestore snapshot).
+    val friendDayTasks = remember(allTasks, partnerUid, activeDateKey) {
         if (partnerUid.isNullOrBlank()) emptyList()
         else allTasks.filter {
-            it.ownerUid == partnerUid && it.dateKey == activeDateKey
-        }
-    }
-    val partnerDone = partnerDayTasks.count { it.parsedStatus == TaskStatus.COMPLETED }
-    val partnerPending = partnerDayTasks.count { it.parsedStatus == TaskStatus.PENDING }
-    val partnerMissed = partnerDayTasks.count { it.parsedStatus == TaskStatus.MISSED }
-    val partnerPercent = if (partnerDayTasks.isEmpty()) 0 else (partnerDone * 100) / partnerDayTasks.size
-
-    val pendingUpgrade = remember(roleRequests, userId, partnerUid) {
-        roleRequests.firstOrNull {
-            it.senderId == userId &&
-                it.receiverId == partnerUid &&
-                it.parsedStatus == RoleRequestStatus.PENDING &&
-                it.parsedType == RoleRequestType.UPGRADE
+            it.ownerUid == partnerUid &&
+                it.dateKey == activeDateKey &&
+                it.parsedStatus != TaskStatus.REJECTED
         }
     }
 
-    var showUnlinkDialog by remember { mutableStateOf(false) }
+    // Mutual / Shared Tasks between me and this friend for the selected date (deduped by jointGroupId).
+    val sharedTasks = remember(allTasks, userId, partnerUid, activeDateKey) {
+        if (partnerUid.isNullOrBlank()) {
+            emptyList()
+        } else {
+            val friendJoint = allTasks.filter {
+                it.ownerUid == partnerUid &&
+                    it.dateKey == activeDateKey &&
+                    it.parsedStatus != TaskStatus.REJECTED &&
+                    (it.isJointTask || it.parsedVisibility == TaskVisibility.INVITE)
+            }
+            val friendJointGroupIds = friendJoint.mapNotNull { it.jointGroupId?.takeIf(String::isNotBlank) }.toSet()
+            val myMutualOrShared = allTasks.filter {
+                it.ownerUid == userId &&
+                    it.dateKey == activeDateKey &&
+                    it.parsedStatus != TaskStatus.REJECTED &&
+                    it.parsedStatus != TaskStatus.PENDING_APPROVAL &&
+                    (
+                        (it.isJointTask && it.jointPartnerUid == partnerUid && it.jointGroupId !in friendJointGroupIds) ||
+                            (it.parsedVisibility == TaskVisibility.SHARE &&
+                                (it.sharedWithIds?.contains(partnerUid) == true || partnerUid in it.viewerUids)) ||
+                            (it.createdByUid == partnerUid)
+                        )
+            }
+            (friendJoint + myMutualOrShared).distinctBy { it.id }
+        }
+    }
+
+    val sharedTaskIds = remember(sharedTasks) { sharedTasks.map { it.id }.toSet() }
+
+    // Friend's own separate tasks (non-mutual / not already listed in Shared Tasks).
+    val friendOwnTasks = remember(friendDayTasks, sharedTaskIds) {
+        friendDayTasks.filter { it.id !in sharedTaskIds }
+    }
+
+    val totalCreatedByThem = remember(friendDayTasks, partnerUid) {
+        if (partnerUid.isNullOrBlank()) 0
+        else friendDayTasks.count { it.createdByUid.ifBlank { it.ownerUid } == partnerUid }
+    }
+    val sharedWithMeCount = sharedTasks.size
+    val partnerDone = friendDayTasks.count { it.parsedStatus == TaskStatus.COMPLETED }
+    val partnerMissed = friendDayTasks.count { it.parsedStatus == TaskStatus.MISSED }
 
     if (showUnlinkDialog) {
         AlertDialog(
@@ -727,7 +892,7 @@ fun PartnerDetailScreen(
                 TopAppBar(
                     navigationIcon = {
                         IconButton(
-                            onClick = onBack,
+                            onClick = handleBack,
                             modifier = Modifier.testTag("partner_detail_back_button"),
                         ) {
                             Icon(
@@ -746,15 +911,30 @@ fun PartnerDetailScreen(
                                 photoBase64 = link.partnerPhotoBase64For(userId),
                                 size = 34.dp,
                             )
-                            Column {
+                            Column(modifier = Modifier.weight(1f, fill = false)) {
                                 Text(
-                                    text = partnerName,
+                                    text = if (showTasksView) s.partnerTasksViewTitle(partnerName) else partnerName,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 RoleBadgePill(role = role)
+                            }
+                        }
+                    },
+                    actions = {
+                        if (!showTasksView) {
+                            IconButton(
+                                onClick = { showUnlinkDialog = true },
+                                enabled = !isBusy,
+                                modifier = Modifier.testTag("unlink_partner_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LinkOff,
+                                    contentDescription = s.unlinkCd,
+                                    tint = MissedRed.copy(alpha = 0.85f),
+                                )
                             }
                         }
                     },
@@ -779,232 +959,199 @@ fun PartnerDetailScreen(
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter,
         ) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 640.dp),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 14.dp,
-                    bottom = 48.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                // Prominent glowing Chat button ONLY for Partner role (hidden for Friend).
-                if (role.canChat) {
-                    item(key = "partner_chat_cta") {
-                        Button(
-                            onClick = { onOpenChat(link) },
-                            shape = RoundedCornerShape(18.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
-                                .glassSpecularHighlight(cornerRadius = 18.dp, glowActive = true)
-                                .testTag("open_partner_chat_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ChatBubbleOutline,
-                                contentDescription = s.openChatBtn,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = s.openChatBtn,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
+            if (!showTasksView) {
+                // Clean Two-Option Friend/Partner Detail View: ONLY Chat and Tasks.
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 640.dp)
+                        .padding(horizontal = 16.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    PartnerActionOptionCard(
+                        icon = Icons.Rounded.ChatBubbleOutline,
+                        title = s.openChatBtn,
+                        subtitle = s.partnerDetailChatOptionSubtitle,
+                        accent = MaterialTheme.colorScheme.primary,
+                        isPrimary = true,
+                        testTag = "open_partner_chat_button",
+                        onClick = { onOpenChat(link) },
+                    )
+
+                    PartnerActionOptionCard(
+                        icon = Icons.Rounded.TaskAlt,
+                        title = s.partnerDetailTasksOptionTitle,
+                        subtitle = s.partnerDetailTasksOptionSubtitle,
+                        accent = SuccessGreen,
+                        isPrimary = false,
+                        testTag = "open_partner_tasks_button",
+                        onClick = { showTasksView = true },
+                    )
                 }
-
-                // Compact 3-stat card (Completed, Missed, Pending) + percentage ring
-                item(key = "partner_stats_card") {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
-                        border = glass.border() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .glassSpecularHighlight(cornerRadius = 22.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = s.partnerDayProgress(dayLabel, partnerDone, partnerDayTasks.size),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = when (role) {
-                                            ConnectionRole.FRIEND -> s.roleViewOnlyFriendNote
-                                            ConnectionRole.PARTNER -> s.roleFullPartnerNote
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                CircularProgressRing(
-                                    percent = partnerPercent,
-                                    accentColor = SuccessGreen,
-                                    size = 54.dp,
-                                    strokeWidth = 6.dp,
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                            ) {
-                                PartnerDetailStatCell(
-                                    label = s.summaryCompleted,
-                                    value = partnerDone,
-                                    color = SuccessGreen,
-                                )
-                                PartnerDetailStatCell(
-                                    label = s.summaryMissed,
-                                    value = partnerMissed,
-                                    color = MissedRed,
-                                )
-                                PartnerDetailStatCell(
-                                    label = s.summaryPending,
-                                    value = partnerPending,
-                                    color = PendingAmber,
-                                )
-                            }
-
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                if (nextUpgradeRole != null) {
-                                    if (pendingUpgrade != null) {
-                                        Surface(
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = PendingAmber.copy(alpha = 0.16f),
-                                            border = BorderStroke(1.dp, PendingAmber.copy(alpha = 0.45f)),
-                                        ) {
-                                            Text(
-                                                text = s.roleUpgradePendingBadge(pendingUpgrade.parsedRequestedRole.localizedLabel(s)),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = PendingAmber,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            )
-                                        }
-                                    } else {
-                                        val targetRoleLabel = nextUpgradeRole.localizedLabel(s)
-                                        val upAccent = roleAccentColor(nextUpgradeRole)
-                                        OutlinedButton(
-                                            onClick = { onRequestUpgrade(link, nextUpgradeRole) },
-                                            enabled = !isBusy,
-                                            shape = RoundedCornerShape(12.dp),
-                                            border = BorderStroke(1.dp, upAccent.copy(alpha = 0.55f)),
-                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = upAccent),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                            modifier = Modifier
-                                                .height(48.dp)
-                                                .testTag("request_role_upgrade_button"),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Upgrade,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(
-                                                text = s.roleUpgradeBtn(targetRoleLabel),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    Spacer(Modifier.width(1.dp))
-                                }
-
-                                OutlinedButton(
-                                    onClick = { showUnlinkDialog = true },
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, MissedRed.copy(alpha = 0.55f)),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("unlink_partner_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.LinkOff,
-                                        contentDescription = s.unlinkCd,
-                                        tint = MissedRed,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = s.delete,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MissedRed,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                item(key = "partner_detail_day_switcher") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = s.partnerDetailSharedTasksTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
+            } else {
+                // Inside "Tasks": Day filter + 4-stat summary card + Shared Tasks + Friend's Own Tasks.
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 640.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 12.dp,
+                        bottom = 48.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    item(key = "partner_tasks_day_switcher") {
                         DaySwitcherRow(selectedDay = selectedDay, onSelect = onSelectDay)
                     }
-                }
 
-                if (partnerDayTasks.isEmpty()) {
-                    item(key = "partner_detail_empty_tasks") {
+                    item(key = "partner_summary_stats_card") {
+                        val accent = MaterialTheme.colorScheme.primary
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLow),
-                            border = glass.border(),
-                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(22.dp),
+                            color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (glass.isDark) accent.copy(alpha = 0.28f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .glassSpecularHighlight(cornerRadius = 22.dp, glowActive = true, accentColor = accent)
+                                .testTag("partner_tasks_summary_card"),
                         ) {
-                            Text(
-                                text = s.partnerDetailNoSharedTasks,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(24.dp),
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    PartnerSummaryGridTile(
+                                        label = s.partnerStatsTotalCreated,
+                                        value = totalCreatedByThem,
+                                        accent = accent,
+                                        modifier = Modifier.weight(1f),
+                                        testTag = "partner_stat_total",
+                                    )
+                                    PartnerSummaryGridTile(
+                                        label = s.partnerStatsSharedWithMe,
+                                        value = sharedWithMeCount,
+                                        accent = PendingAmber,
+                                        modifier = Modifier.weight(1f),
+                                        testTag = "partner_stat_shared",
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    PartnerSummaryGridTile(
+                                        label = s.partnerStatsCompleted,
+                                        value = partnerDone,
+                                        accent = SuccessGreen,
+                                        modifier = Modifier.weight(1f),
+                                        testTag = "partner_stat_completed",
+                                    )
+                                    PartnerSummaryGridTile(
+                                        label = s.partnerStatsMissed,
+                                        value = partnerMissed,
+                                        accent = MissedRed,
+                                        modifier = Modifier.weight(1f),
+                                        testTag = "partner_stat_missed",
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Section 1: Shared Tasks (mutual / shared with me)
+                    item(key = "partner_shared_header") {
+                        Text(
+                            text = s.partnerSectionSharedTasks(sharedTasks.size),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .testTag("partner_shared_tasks_header"),
+                        )
+                    }
+
+                    if (sharedTasks.isEmpty()) {
+                        item(key = "partner_shared_empty") {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLow),
+                                border = glass.border(),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = s.partnerEmptySharedSection,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(18.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        itemsIndexed(sharedTasks, key = { _, it -> "partner_shared_${it.id}" }) { index, task ->
+                            TaskRowCard(
+                                task = task,
+                                isOwner = false,
+                                showCategoryChip = true,
+                                serialNumber = index + 1,
+                                onSetStatus = {},
+                                onDelete = { onDeleteTask(task.id) },
                             )
                         }
                     }
-                } else {
-                    items(partnerDayTasks, key = { "partner_detail_${it.id}" }) { task ->
-                        TaskRowCard(
-                            task = task,
-                            isOwner = false,
-                            showCategoryChip = true,
-                            onSetStatus = {},
-                            onDelete = { onDeleteTask(task.id) },
+
+                    // Section 2: Their Own Tasks (Friend's Tasks)
+                    item(key = "partner_own_header") {
+                        Text(
+                            text = s.partnerSectionOwnTasks(partnerName, friendOwnTasks.size),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .testTag("partner_own_tasks_header"),
                         )
+                    }
+
+                    if (friendOwnTasks.isEmpty()) {
+                        item(key = "partner_own_empty") {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLow),
+                                border = glass.border(),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = s.partnerEmptyOwnSection,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(18.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        itemsIndexed(friendOwnTasks, key = { _, it -> "partner_own_${it.id}" }) { index, task ->
+                            TaskRowCard(
+                                task = task,
+                                isOwner = false,
+                                showCategoryChip = true,
+                                serialNumber = index + 1,
+                                onSetStatus = {},
+                                onDelete = { onDeleteTask(task.id) },
+                            )
+                        }
                     }
                 }
             }
@@ -1013,26 +1160,123 @@ fun PartnerDetailScreen(
 }
 
 @Composable
-private fun PartnerDetailStatCell(
+private fun PartnerActionOptionCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    isPrimary: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    val glass = glassStyle()
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = if (isPrimary) {
+            accent.copy(alpha = if (glass.isDark) 0.22f else 0.14f)
+        } else {
+            glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest)
+        },
+        border = BorderStroke(
+            width = if (isPrimary) 1.4.dp else 1.dp,
+            color = accent.copy(alpha = if (isPrimary) 0.7f else 0.35f),
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .glassSpecularHighlight(cornerRadius = 22.dp, glowActive = true, accentColor = accent)
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(15.dp),
+                color = accent.copy(alpha = if (glass.isDark) 0.26f else 0.16f),
+                modifier = Modifier.size(50.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = accent,
+                        modifier = Modifier.size(25.dp),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (glass.isDark) Color.White else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PartnerSummaryGridTile(
     label: String,
     value: Int,
-    color: Color,
+    accent: Color,
+    testTag: String,
+    modifier: Modifier = Modifier,
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+    val glass = glassStyle()
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (glass.isDark) accent.copy(alpha = 0.12f) else accent.copy(alpha = 0.08f),
+        border = BorderStroke(0.75.dp, accent.copy(alpha = 0.35f)),
+        modifier = modifier.testTag(testTag),
     ) {
-        Text(
-            text = value.toString(),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = color,
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = value.toString(),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = accent,
+                maxLines = 1,
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

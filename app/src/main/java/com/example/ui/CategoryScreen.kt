@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -298,12 +298,13 @@ fun CategoryScreen(
                             }
                         }
                     } else {
-                        items(dayTasks, key = { it.id }) { task ->
+                        itemsIndexed(dayTasks, key = { idx, it -> it.id.ifBlank { "cat_task_fallback_$idx" } }) { index, task ->
                             TaskRowCard(
                                 task = task,
                                 isOwner = true,
                                 showCategoryChip = false,
                                 partnerJointStatus = task.jointGroupId?.let { partnerJointStatusMap[it] },
+                                serialNumber = index + 1,
                                 onSetStatus = { status -> onSetStatus(task.id, status) },
                                 onDelete = { onDeleteTask(task.id) },
                                 onEdit = { onEditTask(task) },

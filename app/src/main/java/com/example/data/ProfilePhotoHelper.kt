@@ -57,6 +57,70 @@ object ProfilePhotoHelper {
             }
         }
 
+    /**
+     * Compresses a gallery-picked photo into a lightweight JPEG Base64 string safe for
+     * 24-hour Firestore story docs (max 640px edge, ~180KB raw bytes cap).
+     */
+    suspend fun encodeStoryImageToBase64(context: Context, uri: Uri): Result<String> =
+        withContext(Dispatchers.IO) {
+            try {
+                val decoded = decodeStoryBitmap(context, uri)
+                    ?: return@withContext Result.failure(IllegalStateException("Could not read selected image."))
+
+                var quality = 72
+                var bytes: ByteArray
+                do {
+                    val out = ByteArrayOutputStream()
+                    decoded.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                    bytes = out.toByteArray()
+                    quality -= 12
+                } while (bytes.size > 175_000 && quality >= 24)
+
+                decoded.recycle()
+
+                val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                if (base64.length > 250_000) {
+                    return@withContext Result.failure(IllegalStateException("Image is too large. Please pick another photo."))
+                }
+                Result.success(base64)
+            } catch (t: Throwable) {
+                Log.e(TAG, "Failed compressing story image", t)
+                Result.failure(t)
+            }
+        }
+
+    private fun decodeStoryBitmap(context: Context, uri: Uri): Bitmap? {
+        val maxEdge = 640
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = ImageDecoder.createSource(context.contentResolver, uri)
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                val longest = maxOf(info.size.width, info.size.height)
+                if (longest > maxEdge) {
+                    val scale = maxEdge.toFloat() / longest.toFloat()
+                    decoder.setTargetSize(
+                        (info.size.width * scale).toInt().coerceAtLeast(1),
+                        (info.size.height * scale).toInt().coerceAtLeast(1),
+                    )
+                }
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.isMutableRequired = false
+            }
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            }
+            var sampleSize = 1
+            while (bounds.outWidth / sampleSize > maxEdge || bounds.outHeight / sampleSize > maxEdge) {
+                sampleSize *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, opts)
+            }
+        }
+    }
+
     fun decodeBase64ToImageBitmap(base64: String?): ImageBitmap? {
         if (base64.isNullOrBlank() || BuiltInAvatars.isBuiltInAvatar(base64)) return null
         return try {

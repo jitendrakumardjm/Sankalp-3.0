@@ -37,7 +37,9 @@ import com.example.notifications.NotificationHelper
 import com.example.notifications.TaskAlarmScheduler
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -304,29 +306,45 @@ class SankalpViewModel(
         }
         viewModelScope.launch {
             allTasksState.collect { tasksUi ->
-                val tasks = (tasksUi as? DataUiState.Success)?.data ?: return@collect
-                val myTasks = tasks.filter { it.ownerUid == userId }
-                TaskAlarmScheduler.syncTaskAlerts(appContext, myTasks)
+                try {
+                    val tasks = (tasksUi as? DataUiState.Success)?.data ?: return@collect
+                    val myTasks = tasks.filter { it.ownerUid == userId }
+                    withContext(Dispatchers.IO) {
+                        TaskAlarmScheduler.syncTaskAlerts(appContext, myTasks)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // Never crash UI when syncing task alarms after a status update.
+                }
             }
         }
         viewModelScope.launch {
             combine(profileState, allTasksState) { profileUi, tasksUi ->
                 profileUi to tasksUi
             }.collect { (profileUi, tasksUi) ->
-                val profile = (profileUi as? DataUiState.Success)?.data ?: return@collect
-                val tasks = (tasksUi as? DataUiState.Success)?.data ?: return@collect
-                val todayKey = DateKeys.today()
-                val pendingToday = tasks.count {
-                    it.ownerUid == userId &&
-                        it.dateKey == todayKey &&
-                        it.parsedStatus == TaskStatus.PENDING
+                try {
+                    val profile = (profileUi as? DataUiState.Success)?.data ?: return@collect
+                    val tasks = (tasksUi as? DataUiState.Success)?.data ?: return@collect
+                    val todayKey = DateKeys.today()
+                    val pendingToday = tasks.count {
+                        it.ownerUid == userId &&
+                            it.dateKey == todayKey &&
+                            it.parsedStatus == TaskStatus.PENDING
+                    }
+                    withContext(Dispatchers.IO) {
+                        NotificationHelper.scheduleDailyReminders(
+                            context = appContext,
+                            enabled = profile.reminderEnabled,
+                            times = profile.effectiveReminderTimes(),
+                            pendingCount = pendingToday,
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // Never crash UI when updating daily reminders after a status update.
                 }
-                NotificationHelper.scheduleDailyReminders(
-                    context = appContext,
-                    enabled = profile.reminderEnabled,
-                    times = profile.effectiveReminderTimes(),
-                    pendingCount = pendingToday,
-                )
             }
         }
         // Auto-sync own self-tasks and public profile (name + DP) whenever linked partners change (cloud mode only).
@@ -473,81 +491,94 @@ class SankalpViewModel(
     }
 
     private fun computeMetrics(myTasks: List<TaskItem>): DashboardMetrics {
-        val dateKeys = DateKeys.lastNDays(21)
-        val dateSet = dateKeys.toSet()
-        val tasksInRange = myTasks.filter { it.dateKey in dateSet }
+        return try {
+            val dateKeys = DateKeys.lastNDays(21)
+            val dateSet = dateKeys.toSet()
+            val tasksInRange = myTasks.filter { it.dateKey in dateSet }
 
-        val byDate = tasksInRange.groupBy { it.dateKey }
-        val dailyPoints = dateKeys.map { key ->
-            val items = byDate[key].orEmpty()
-            DailyProgressPoint(
-                dateKey = key,
-                dayNumber = DateKeys.dayNumber(key),
-                total = items.size,
-                completed = items.count { it.parsedStatus == TaskStatus.COMPLETED },
-                missed = items.count { it.parsedStatus == TaskStatus.MISSED },
-            )
-        }
-
-        val total = tasksInRange.size
-        val completed = tasksInRange.count { it.parsedStatus == TaskStatus.COMPLETED }
-        val missed = tasksInRange.count { it.parsedStatus == TaskStatus.MISSED }
-        val overallPct = if (total == 0) 0 else ((completed * 100f) / total).toInt().coerceIn(0, 100)
-
-        val categoryStats = TaskCategory.entries.map { cat ->
-            val catTasks = tasksInRange.filter { it.parsedCategory == cat }
-            CategoryProgressStats(
-                category = cat,
-                total = catTasks.size,
-                completed = catTasks.count { it.parsedStatus == TaskStatus.COMPLETED },
-                missed = catTasks.count { it.parsedStatus == TaskStatus.MISSED },
-                totalMinutesCompleted = catTasks
-                    .filter { it.parsedStatus == TaskStatus.COMPLETED }
-                    .sumOf { it.minutesInt },
-            )
-        }
-
-        // Current consecutive streak ending today (or yesterday if today has no completed task yet).
-        var streak = 0
-        for (idx in dailyPoints.indices.reversed()) {
-            val pt = dailyPoints[idx]
-            if (pt.completed > 0) {
-                streak++
-            } else if (idx == dailyPoints.lastIndex) {
-                continue
-            } else {
-                break
-            }
-        }
-
-        val missedWithReasons = tasksInRange
-            .filter { it.parsedStatus == TaskStatus.MISSED && !it.missedReason.isNullOrBlank() }
-        val topMissedReasons = missedWithReasons
-            .groupBy { it.missedReason!!.trim().lowercase() }
-            .values
-            .map { group ->
-                MissedReasonStat(
-                    reason = group.first().missedReason!!.trim(),
-                    count = group.size,
+            val byDate = tasksInRange.groupBy { it.dateKey }
+            val dailyPoints = dateKeys.map { key ->
+                val items = byDate[key].orEmpty()
+                DailyProgressPoint(
+                    dateKey = key,
+                    dayNumber = DateKeys.dayNumber(key),
+                    total = items.size,
+                    completed = items.count { it.parsedStatus == TaskStatus.COMPLETED },
+                    missed = items.count { it.parsedStatus == TaskStatus.MISSED },
                 )
             }
-            .sortedByDescending { it.count }
-            .take(6)
-        val recentMissedTasks = missedWithReasons
-            .sortedByDescending { it.dateKey }
-            .take(5)
 
-        return DashboardMetrics(
-            last21Days = dailyPoints,
-            total21Days = total,
-            completed21Days = completed,
-            missed21Days = missed,
-            overallPercent = overallPct,
-            categoryStats = categoryStats,
-            streakDays = streak,
-            topMissedReasons = topMissedReasons,
-            recentMissedTasks = recentMissedTasks,
-        )
+            val total = tasksInRange.size
+            val completed = tasksInRange.count { it.parsedStatus == TaskStatus.COMPLETED }
+            val missed = tasksInRange.count { it.parsedStatus == TaskStatus.MISSED }
+            val overallPct = if (total == 0) 0 else ((completed * 100f) / total).toInt().coerceIn(0, 100)
+
+            val categoryStats = TaskCategory.entries.map { cat ->
+                val catTasks = tasksInRange.filter { it.parsedCategory == cat }
+                CategoryProgressStats(
+                    category = cat,
+                    total = catTasks.size,
+                    completed = catTasks.count { it.parsedStatus == TaskStatus.COMPLETED },
+                    missed = catTasks.count { it.parsedStatus == TaskStatus.MISSED },
+                    totalMinutesCompleted = catTasks
+                        .filter { it.parsedStatus == TaskStatus.COMPLETED }
+                        .sumOf { it.minutesInt },
+                )
+            }
+
+            // Current consecutive streak ending today (or yesterday if today has no completed task yet).
+            var streak = 0
+            for (idx in dailyPoints.indices.reversed()) {
+                val pt = dailyPoints[idx]
+                if (pt.completed > 0) {
+                    streak++
+                } else if (idx == dailyPoints.lastIndex) {
+                    continue
+                } else {
+                    break
+                }
+            }
+
+            val missedWithReasons = tasksInRange
+                .filter { it.parsedStatus == TaskStatus.MISSED && !it.missedReason.isNullOrBlank() }
+            val topMissedReasons = missedWithReasons
+                .groupBy { it.missedReason?.trim()?.lowercase().orEmpty() }
+                .filterKeys { it.isNotBlank() }
+                .values
+                .mapNotNull { group ->
+                    val reason = group.firstOrNull()?.missedReason?.trim().orEmpty()
+                    if (reason.isBlank()) null else MissedReasonStat(reason = reason, count = group.size)
+                }
+                .sortedByDescending { it.count }
+                .take(6)
+            val recentMissedTasks = missedWithReasons
+                .sortedByDescending { it.dateKey }
+                .take(5)
+
+            DashboardMetrics(
+                last21Days = dailyPoints,
+                total21Days = total,
+                completed21Days = completed,
+                missed21Days = missed,
+                overallPercent = overallPct,
+                categoryStats = categoryStats,
+                streakDays = streak,
+                topMissedReasons = topMissedReasons,
+                recentMissedTasks = recentMissedTasks,
+            )
+        } catch (_: Throwable) {
+            DashboardMetrics(
+                last21Days = emptyList(),
+                total21Days = 0,
+                completed21Days = 0,
+                missed21Days = 0,
+                overallPercent = 0,
+                categoryStats = emptyList(),
+                streakDays = 0,
+                topMissedReasons = emptyList(),
+                recentMissedTasks = emptyList(),
+            )
+        }
     }
 
     fun selectDay(filter: DayFilter) {
@@ -790,6 +821,7 @@ class SankalpViewModel(
         missedReason: String? = null,
         suppressCompletedSnackbar: Boolean = false,
     ) {
+        if (taskId.isBlank()) return
         val s = currentStrings()
         val cleanReason = if (newStatus == TaskStatus.MISSED) {
             missedReason?.trim()?.take(160)?.ifBlank { null }
@@ -797,29 +829,44 @@ class SankalpViewModel(
             null
         }
         viewModelScope.launch {
-            repository.updateTaskStatus(taskId, newStatus, cleanReason)
-                .onSuccess {
-                    if (newStatus != TaskStatus.PENDING) {
-                        TaskAlarmScheduler.cancelTaskAlert(appContext, taskId)
-                    }
-                    when (newStatus) {
-                        TaskStatus.COMPLETED -> if (!suppressCompletedSnackbar) {
-                            _snackbarMessage.value = s.snackTaskCompleted
+            try {
+                repository.updateTaskStatus(taskId, newStatus, cleanReason)
+                    .onSuccess {
+                        if (newStatus != TaskStatus.PENDING) {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    TaskAlarmScheduler.cancelTaskAlert(appContext, taskId)
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Throwable) {
+                                // Never fail or crash status completion if alarm cancel fails.
+                            }
                         }
-                        TaskStatus.MISSED -> _snackbarMessage.value = if (cleanReason != null) {
-                            s.snackTaskMissedWithReason
-                        } else {
-                            s.snackTaskMissed
+                        when (newStatus) {
+                            TaskStatus.COMPLETED -> if (!suppressCompletedSnackbar) {
+                                _snackbarMessage.value = s.snackTaskCompleted
+                            }
+                            TaskStatus.MISSED -> _snackbarMessage.value = if (cleanReason != null) {
+                                s.snackTaskMissedWithReason
+                            } else {
+                                s.snackTaskMissed
+                            }
+                            TaskStatus.PENDING -> _snackbarMessage.value = s.snackTaskAccepted
+                            TaskStatus.REJECTED -> _snackbarMessage.value = s.snackTaskDeclined
+                            else -> Unit
                         }
-                        TaskStatus.PENDING -> _snackbarMessage.value = s.snackTaskAccepted
-                        TaskStatus.REJECTED -> _snackbarMessage.value = s.snackTaskDeclined
-                        else -> Unit
                     }
-                }
-                .onFailure { err ->
-                    _snackbarMessage.value = err.localizedMessage
-                        ?: if (s.language == AppLanguage.ENGLISH) "Failed to update status." else "स्थिति अपडेट नहीं हो सकी।"
-                }
+                    .onFailure { err ->
+                        _snackbarMessage.value = err.localizedMessage
+                            ?: if (s.language == AppLanguage.ENGLISH) "Failed to update status." else "स्थिति अपडेट नहीं हो सकी।"
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Throwable) {
+                _snackbarMessage.value = err.localizedMessage
+                    ?: if (s.language == AppLanguage.ENGLISH) "Failed to update status." else "स्थिति अपडेट नहीं हो सकी।"
+            }
         }
     }
 
@@ -1118,6 +1165,8 @@ class SankalpViewModel(
         gender: String?,
         photoBase64: String?,
         profileCompleted: Boolean = true,
+        state: String? = null,
+        district: String? = null,
         onSuccess: () -> Unit = {},
     ) {
         val s = currentStrings()
@@ -1135,6 +1184,8 @@ class SankalpViewModel(
                 inviteCode = profile.inviteCode,
                 activeLinks = links,
                 allInviteCodes = allCodes,
+                state = state,
+                district = district,
             ).onSuccess {
                 _snackbarMessage.value = s.snackProfileSaved
                 onSuccess()
@@ -1158,14 +1209,22 @@ class SankalpViewModel(
         themePreset: String,
         darkModePref: String,
         frostedGlassEnabled: Boolean,
+        glassThemeId: String? = null,
+        tabThemesJson: String? = null,
     ) {
         if (isOfflineGuest) return
         viewModelScope.launch {
-            repository.updateThemePreferences(
-                themePreset = themePreset,
-                darkModePref = darkModePref,
-                frostedGlassEnabled = frostedGlassEnabled,
-            )
+            try {
+                repository.updateThemePreferences(
+                    themePreset = themePreset,
+                    darkModePref = darkModePref,
+                    frostedGlassEnabled = frostedGlassEnabled,
+                    glassThemeId = glassThemeId,
+                    tabThemesJson = tabThemesJson,
+                )
+            } catch (_: Throwable) {
+                // Keep local appearance active even if offline.
+            }
         }
     }
 

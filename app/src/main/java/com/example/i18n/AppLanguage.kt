@@ -572,6 +572,108 @@ interface AppStrings {
     val profileAppearanceDarkSubtitle: String
     val profileAppearanceLightSubtitle: String
     val taskDonePillLabel: String
+    val navTasksMain: String
+    val navMyProgress: String
+    val chatScreenshotSelfNotice: String
+    val chatScreenshotPartnerNotice: (String) -> String
+    val taskScheduledPrefix: String
+    val progressSubTabToday: String
+    val progressSubTabHistory: String
+    val progressSubTabAi: String
+    val progressPickDateBtn: String
+    val progressBackToToday: String
+    val progressNoTasksForDate: (String) -> String
+    val progressTasksForDateTitle: (String) -> String
+    val progressDateWiseTitle: String
+    val progressDateWiseSubtitle: String
+    val progressTapDateHint: String
+    val progressDatePickerTitle: String
+    val progressDatePickerConfirm: String
+    val progressDatePickerCancel: String
+    val progressTodayBreakdownLabel: String
+    val chatActionReply: String
+    val chatActionCopy: String
+    val chatActionDelete: String
+    val chatCopiedToast: String
+    val chatReplyingTo: (String) -> String
+    val chatCancelReplyCd: String
+    val chatMessageDeletedSelf: String
+    val chatMessageDeletedPartner: (String) -> String
+    val chatMessageActionError: String
+    val taskReminderCompactLabel: String
+    val wheelHourLabel: String
+    val wheelMinuteLabel: String
+    val wheelAmPmLabel: String
+    val partnerDetailChatOptionSubtitle: String
+    val partnerDetailTasksOptionTitle: String
+    val partnerDetailTasksOptionSubtitle: String
+    val partnerTasksViewTitle: (String) -> String
+    val partnerStatsTotalCreated: String
+    val partnerStatsSharedWithMe: String
+    val partnerStatsCompleted: String
+    val partnerStatsMissed: String
+    val partnerSectionSharedTasks: (Int) -> String
+    val partnerSectionOwnTasks: (String, Int) -> String
+    val partnerEmptySharedSection: String
+    val partnerEmptyOwnSection: String
+    val themeStudioTitle: String
+    val themeStudioSubtitle: (Int) -> String
+    val themeStudioScopeEntireApp: String
+    val themeStudioScopeTabs: String
+    val themeStudioApplySubTabsTitle: String
+    val themeStudioApplySubTabsSubtitle: String
+    val themeStudioSelectScopeHint: String
+    val themeStudioLivePreviewLabel: String
+    val themeStudioPreviewSampleTitle: String
+    val themeStudioPreviewSampleTime: String
+    val themeStudioResetScopeBtn: String
+    val themeStudioResetAllBtn: String
+    val themeStudioMoreOptionsTitle: String
+    val themeStudioCustomBadge: String
+    val themeStudioInheritedBadge: String
+    val themeStudioScopeResetToast: (String) -> String
+    val themeStudioAppliedGlobalToast: (String) -> String
+    val themeStudioAppliedScopeToast: (String, String) -> String
+    val themeStudioProfileBadge: (Int) -> String
+    val chatFreezeToggleTitle: String
+    val chatFreezeToggleSubtitle: String
+    val chatFreezeOnToast: String
+    val chatFreezeOffToast: String
+    val chatFreezeTapToThaw: String
+    val storiesYourStory: String
+    val storiesAddTitle: String
+    val storiesTypeText: String
+    val storiesTypePhoto: String
+    val storiesTextPlaceholder: String
+    val storiesPickPhotoBtn: String
+    val storiesPostBtn: String
+    val storiesPosting: String
+    val storiesPostedToast: String
+    val storiesPostError: String
+    val storiesDeletedToast: String
+    val storiesDeleteCd: String
+    val storiesJustNow: String
+    val storiesMinutesAgo: (Int) -> String
+    val storiesHoursAgo: (Int) -> String
+    val storiesViewMine: String
+    val storiesAddAnother: String
+    val storiesNoPhotoHint: String
+    val storiesActionHeaderSub: String
+    val storiesActionAddStory: String
+    val storiesActionAddStorySub: String
+    val storiesActionChangeDp: String
+    val storiesActionChangeDpSub: String
+    val storiesActionViewStorySub: String
+    val storiesDpUpdatedToast: String
+    val exactAlarmDialogTitle: String
+    val exactAlarmDialogBody: String
+    val exactAlarmDialogNotNow: String
+    val profileStateLabel: String
+    val profileStatePlaceholder: String
+    val profileDistrictLabel: String
+    val profileDistrictPlaceholder: String
+    val profileTapToEditHint: String
+    val accountSwitchOnlineBtn: String
 }
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {

@@ -38,6 +38,8 @@
     <string name="notif_channel_alarm_desc">High-priority alarm sound alerts for scheduled tasks</string>
     <string name="notif_channel_task_name">Scheduled Task Notifications</string>
     <string name="notif_channel_task_desc">Standard bell notifications for scheduled tasks</string>
+    <string name="notif_channel_chat_name">Partner Chat Messages</string>
+    <string name="notif_channel_chat_desc">Instant alerts for new private messages from your partner</string>
     <string name="settings_title">Profile &amp; Settings</string>
     <string name="sign_out">Sign Out</string>
     <string name="cd_login_hero">Sankalp daily task tracker illustration</string>

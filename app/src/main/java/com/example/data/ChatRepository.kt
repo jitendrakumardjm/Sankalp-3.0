@@ -1,23 +1,30 @@
 package com.example.data
 
 import android.content.Context
+import android.util.Log
 import com.example.firebase.FirebaseSafety
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
+import java.util.Collections
 import java.util.Date
 import java.util.UUID
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
 private const val ONE_DAY_MILLIS = 24L * 60L * 60L * 1000L
+private const val CHAT_TAG = "ChatRepository"
 
 class ChatRepository(
     private val db: FirebaseFirestore,
@@ -29,6 +36,8 @@ class ChatRepository(
         }
     },
 ) {
+    private val knownChatIds: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
+
     companion object {
         fun createSafe(context: Context): ChatRepository? {
             val db = FirebaseSafety.safeFirestore(context) ?: return null
@@ -51,24 +60,47 @@ class ChatRepository(
             .document(chatId)
             .snapshots()
             .map { snap ->
-                if (!snap.exists()) null else snap.toObject(ChatMetadata::class.java)
+                if (!snap.exists()) {
+                    null
+                } else {
+                    knownChatIds.add(chatId)
+                    snap.toObject(ChatMetadata::class.java)
+                }
             }
             .catch { emit(null) }
 
-    fun observeMessages(chatId: String): Flow<List<ChatMessage>> =
-        db.collection("chats")
+    fun observeMessages(chatId: String): Flow<List<ChatMessage>> = callbackFlow {
+        val registration = db.collection("chats")
             .document(chatId)
             .collection("messages")
             .orderBy("createdAt", Query.Direction.ASCENDING)
-            .snapshots()
-            .map { snapshot ->
-                snapshot.documents.mapNotNull { doc ->
-                    doc.toObject(ChatMessage::class.java)
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                if (error != null) {
+                    Log.w(CHAT_TAG, "observeMessages error for $chatId: ${error.message}")
+                    return@addSnapshotListener
                 }
+                if (snapshot == null) return@addSnapshotListener
+                val mapped = snapshot.documents.mapNotNull { doc ->
+                    val base = doc.toObject(ChatMessage::class.java) ?: return@mapNotNull null
+                    val estimatedTs = doc.getTimestamp(
+                        "createdAt",
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    )
+                    base.copy(
+                        id = base.id.ifBlank { doc.id },
+                        createdAt = base.createdAt ?: estimatedTs,
+                    )
+                }.sortedWith(
+                    compareBy<ChatMessage> { it.createdAt?.toDate()?.time ?: Long.MAX_VALUE }
+                        .thenBy { it.id }
+                )
+                trySend(mapped)
             }
-            .catch { emit(emptyList()) }
+        awaitClose { registration.remove() }
+    }
 
     suspend fun ensureChatMetadata(chatId: String, uidA: String, uidB: String) {
+        if (knownChatIds.contains(chatId)) return
         val myUid = requireUserId()
         val ref = db.collection("chats").document(chatId)
         val snap = ref.get().await()
@@ -86,6 +118,7 @@ class ChatRepository(
                 )
             ).await()
         }
+        knownChatIds.add(chatId)
     }
 
     suspend fun sendMessage(
@@ -96,10 +129,14 @@ class ChatRepository(
         text: String,
         activeMode: DisappearingMode,
         messageType: ChatMessageType = ChatMessageType.TEXT,
-    ) {
+        messageId: String? = null,
+        replyToMessageId: String? = null,
+        replyToText: String? = null,
+        replyToSender: String? = null,
+    ): String {
         val myUid = requireUserId()
         val cleanText = text.trim().take(1000)
-        if (cleanText.isEmpty()) return
+        if (cleanText.isEmpty()) return ""
         ensureChatMetadata(chatId, uidA, uidB)
 
         val expiresAt = if (activeMode == DisappearingMode.HOURS_24 && messageType == ChatMessageType.TEXT) {
@@ -107,7 +144,8 @@ class ChatRepository(
         } else {
             null
         }
-        val msgId = "msg_${UUID.randomUUID().toString().replace("-", "").take(20)}"
+        val msgId = messageId?.takeIf { it.isNotBlank() }
+            ?: "msg_${UUID.randomUUID().toString().replace("-", "").take(20)}"
         val payload = hashMapOf<String, Any?>(
             "senderId" to myUid,
             "senderName" to senderName.trim().ifBlank { "Partner" }.take(80),
@@ -120,11 +158,72 @@ class ChatRepository(
         if (expiresAt != null) {
             payload["expiresAt"] = expiresAt
         }
+        if (!replyToMessageId.isNullOrBlank() && !replyToText.isNullOrBlank()) {
+            payload["replyToMessageId"] = replyToMessageId.take(128)
+            payload["replyToText"] = replyToText.trim().take(300)
+            payload["replyToSender"] = replyToSender?.trim()?.ifBlank { "Partner" }?.take(80) ?: "Partner"
+        }
         db.collection("chats")
             .document(chatId)
             .collection("messages")
             .document(msgId)
             .set(payload)
+            .await()
+        return msgId
+    }
+
+    suspend fun setReaction(
+        chatId: String,
+        messageId: String,
+        myUid: String,
+        currentReactions: Map<String, String>,
+        emoji: String,
+    ) {
+        if (chatId.isBlank() || messageId.isBlank() || myUid.isBlank()) return
+        val existing = currentReactions[myUid]
+        val nextMap = currentReactions.toMutableMap()
+        if (existing == emoji) {
+            nextMap.remove(myUid)
+        } else {
+            nextMap[myUid] = emoji
+        }
+        // Write the full small map (≤ 2 entries) to ensure deterministic rules evaluation
+        // even when `reactions` didn't previously exist on the document.
+        if (nextMap.isEmpty()) {
+            db.collection("chats")
+                .document(chatId)
+                .collection("messages")
+                .document(messageId)
+                .update("reactions", emptyMap<String, String>())
+                .await()
+        } else {
+            db.collection("chats")
+                .document(chatId)
+                .collection("messages")
+                .document(messageId)
+                .update(mapOf("reactions" to nextMap))
+                .await()
+        }
+    }
+
+    suspend fun softDeleteMessage(
+        chatId: String,
+        messageId: String,
+        deletedByName: String,
+    ) {
+        val myUid = requireUserId()
+        if (chatId.isBlank() || messageId.isBlank()) return
+        db.collection("chats")
+            .document(chatId)
+            .collection("messages")
+            .document(messageId)
+            .update(
+                mapOf(
+                    "isDeleted" to true,
+                    "deletedByUid" to myUid,
+                    "deletedByName" to deletedByName.trim().ifBlank { "Partner" }.take(80),
+                )
+            )
             .await()
     }
 
@@ -159,6 +258,7 @@ class ChatRepository(
                 )
             ).await()
         }
+        knownChatIds.add(chatId)
     }
 
     suspend fun updateDisappearingMode(
@@ -213,6 +313,7 @@ class ChatRepository(
             )
         )
         batch.commit().await()
+        knownChatIds.add(chatId)
     }
 
     suspend fun postScreenshotAlert(
@@ -222,8 +323,9 @@ class ChatRepository(
         senderName: String,
         alertText: String,
         activeMode: DisappearingMode,
-    ) {
-        sendMessage(
+        messageId: String? = null,
+    ): String {
+        return sendMessage(
             chatId = chatId,
             uidA = uidA,
             uidB = uidB,
@@ -231,6 +333,7 @@ class ChatRepository(
             text = alertText,
             activeMode = activeMode,
             messageType = ChatMessageType.SYSTEM_SCREENSHOT_ALERT,
+            messageId = messageId,
         )
     }
 

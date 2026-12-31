@@ -111,7 +111,7 @@ enum class ConnectionRole(val raw: String, val tier: Int) {
 
     val canSendInvites: Boolean get() = true
     val canSendReminders: Boolean get() = true
-    val canChat: Boolean get() = this == PARTNER
+    val canChat: Boolean get() = true
 
     fun nextUpgradeRole(): ConnectionRole? = when (this) {
         FRIEND -> PARTNER
@@ -164,6 +164,8 @@ data class UserProfile(
     val photoBase64: String? = null,
     val age: Int? = null,
     val gender: String? = null,
+    val state: String? = null,
+    val district: String? = null,
     val profileCompleted: Boolean = false,
     val inviteCode: String = "",
     val friendCode: String? = null,
@@ -177,6 +179,8 @@ data class UserProfile(
     val themePreset: String? = null,
     val darkModePref: String? = null,
     val frostedGlassEnabled: Boolean = true,
+    val glassThemeId: String? = null,
+    val tabThemesJson: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {

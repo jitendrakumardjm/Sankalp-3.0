@@ -73,6 +73,8 @@ service cloud.firestore {
              (!('photoBase64' in data) || data.photoBase64 == null || isValidPhotoBase64(data.photoBase64)) &&
              (!('age' in data) || data.age == null || (data.age is int && data.age >= 5 && data.age <= 120)) &&
              (!('gender' in data) || data.gender == null || data.gender in ['MALE', 'FEMALE', 'OTHER']) &&
+             (!('state' in data) || data.state == null || (data.state is string && data.state.size() <= 80)) &&
+             (!('district' in data) || data.district == null || (data.district is string && data.district.size() <= 80)) &&
              (!('profileCompleted' in data) || data.profileCompleted is bool) &&
              isValidInviteCode(data.inviteCode) &&
              isValidOptCode(data, 'friendCode') &&
@@ -86,6 +88,8 @@ service cloud.firestore {
              (!('themePreset' in data) || data.themePreset == null || data.themePreset in ['FOREST_GREEN', 'SUNSET_ORANGE', 'OCEAN_BLUE', 'ROYAL_PURPLE', 'ROSE_PINK', 'CLASSIC_DARK']) &&
              (!('darkModePref' in data) || data.darkModePref == null || data.darkModePref in ['SYSTEM', 'LIGHT', 'DARK']) &&
              (!('frostedGlassEnabled' in data) || data.frostedGlassEnabled is bool) &&
+             (!('glassThemeId' in data) || data.glassThemeId == null || (data.glassThemeId is string && data.glassThemeId.size() <= 48)) &&
+             (!('tabThemesJson' in data) || data.tabThemesJson == null || (data.tabThemesJson is string && data.tabThemesJson.size() <= 4000)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -243,8 +247,7 @@ service cloud.firestore {
       return isSignedIn() &&
              isValidId(chatId) &&
              exists(/databases/$(database)/documents/partnerLinks/$(chatId)) &&
-             request.auth.uid in get(/databases/$(database)/documents/partnerLinks/$(chatId)).data.memberUids &&
-             get(/databases/$(database)/documents/partnerLinks/$(chatId)).data.get('role', 'PARTNER') == 'PARTNER';
+             request.auth.uid in get(/databases/$(database)/documents/partnerLinks/$(chatId)).data.memberUids;
     }
 
     function isValidChatMetadata(chatId, data) {
@@ -268,6 +271,13 @@ service cloud.firestore {
              isValidDisappearingMode(data.disappearingMode) &&
              (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp) &&
              (!('seenByUids' in data) || data.seenByUids == null || isValidStringList(data.seenByUids, 2)) &&
+             (!('replyToMessageId' in data) || data.replyToMessageId == null || (data.replyToMessageId is string && data.replyToMessageId.size() <= 128)) &&
+             (!('replyToText' in data) || data.replyToText == null || (data.replyToText is string && data.replyToText.size() <= 300)) &&
+             (!('replyToSender' in data) || data.replyToSender == null || (data.replyToSender is string && data.replyToSender.size() <= 80)) &&
+             (!('reactions' in data) || data.reactions == null || (data.reactions is map && data.reactions.size() <= 2)) &&
+             (!('isDeleted' in data) || data.isDeleted == null || data.isDeleted is bool) &&
+             (!('deletedByUid' in data) || data.deletedByUid == null || (data.deletedByUid is string && data.deletedByUid.size() <= 128)) &&
+             (!('deletedByName' in data) || data.deletedByName == null || (data.deletedByName is string && data.deletedByName.size() <= 80)) &&
              isValidTimestamp(data.createdAt);
     }
 
@@ -280,7 +290,7 @@ service cloud.firestore {
                        isOwner(userId) &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'displayName', 'inviteCode', 'reminderEnabled', 'reminderHour', 'reminderMinute', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'photoBase64', 'age', 'gender', 'profileCompleted', 'inviteCode', 'friendCode', 'partnerCode', 'partnerUid', 'partnerName', 'reminderEnabled', 'reminderHour', 'reminderMinute', 'reminderTimes', 'themePreset', 'darkModePref', 'frostedGlassEnabled', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'photoBase64', 'age', 'gender', 'state', 'district', 'profileCompleted', 'inviteCode', 'friendCode', 'partnerCode', 'partnerUid', 'partnerName', 'reminderEnabled', 'reminderHour', 'reminderMinute', 'reminderTimes', 'themePreset', 'darkModePref', 'frostedGlassEnabled', 'glassThemeId', 'tabThemesJson', 'createdAt', 'updatedAt']) &&
                        isValidUserProfile(incoming());
 
       allow update: if isValidId(userId) &&
@@ -288,7 +298,7 @@ service cloud.firestore {
                        isValidUserProfile(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'photoBase64', 'age', 'gender', 'profileCompleted', 'inviteCode', 'friendCode', 'partnerCode', 'partnerUid', 'partnerName', 'reminderEnabled', 'reminderHour', 'reminderMinute', 'reminderTimes', 'themePreset', 'darkModePref', 'frostedGlassEnabled', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'photoBase64', 'age', 'gender', 'state', 'district', 'profileCompleted', 'inviteCode', 'friendCode', 'partnerCode', 'partnerUid', 'partnerName', 'reminderEnabled', 'reminderHour', 'reminderMinute', 'reminderTimes', 'themePreset', 'darkModePref', 'frostedGlassEnabled', 'glassThemeId', 'tabThemesJson', 'updatedAt']);
 
       allow delete: if isValidId(userId) && isOwner(userId);
     }
@@ -540,7 +550,7 @@ service cloud.firestore {
                          isValidChatMessage(incoming()) &&
                          incoming().senderId == request.auth.uid &&
                          incoming().keys().hasAll(['senderId', 'senderName', 'text', 'messageType', 'disappearingMode', 'createdAt']) &&
-                         incoming().keys().hasOnly(['senderId', 'senderName', 'text', 'messageType', 'disappearingMode', 'expiresAt', 'seenByUids', 'createdAt']);
+                         incoming().keys().hasOnly(['senderId', 'senderName', 'text', 'messageType', 'disappearingMode', 'expiresAt', 'seenByUids', 'replyToMessageId', 'replyToText', 'replyToSender', 'reactions', 'isDeleted', 'deletedByUid', 'deletedByName', 'createdAt']);
 
         allow update: if isPartnerChatMember(chatId) &&
                          isValidId(messageId) &&
@@ -551,12 +561,58 @@ service cloud.firestore {
                          incoming().disappearingMode == existing().disappearingMode &&
                          incoming().get('expiresAt', null) == existing().get('expiresAt', null) &&
                          incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['seenByUids']) &&
-                         isValidStringList(incoming().seenByUids, 2) &&
-                         request.auth.uid in incoming().seenByUids;
+                         (
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['seenByUids']) &&
+                             isValidStringList(incoming().seenByUids, 2) &&
+                             request.auth.uid in incoming().seenByUids) ||
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['reactions']) &&
+                             incoming().reactions is map &&
+                             incoming().reactions.size() <= 2) ||
+                           (existing().senderId == request.auth.uid &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['isDeleted', 'deletedByUid', 'deletedByName']) &&
+                             incoming().isDeleted == true &&
+                             incoming().deletedByUid == request.auth.uid &&
+                             incoming().deletedByName is string &&
+                             incoming().deletedByName.size() <= 80)
+                         );
 
         allow delete: if isPartnerChatMember(chatId) && isValidId(messageId);
       }
+    }
+
+    // --- 10. 24-Hour Circle Stories (/stories/{storyId}) ---
+    function isValidStory(data) {
+      return data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+             (!('authorPhotoUrl' in data) || data.authorPhotoUrl == null || (data.authorPhotoUrl is string && data.authorPhotoUrl.size() <= 100000)) &&
+             data.type in ['text', 'image'] &&
+             data.content is string && data.content.size() >= 1 &&
+             (
+               (data.type == 'text' && data.content.size() <= 400) ||
+               (data.type == 'image' && data.content.size() <= 260000)
+             ) &&
+             (!('gradientId' in data) || data.gradientId == null || (data.gradientId is string && data.gradientId.size() <= 40)) &&
+             isValidStringList(data.allowedUids, 50) &&
+             data.authorUid in data.allowedUids &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.expiresAt);
+    }
+
+    match /stories/{storyId} {
+      allow get, list: if isSignedIn() && request.auth.uid in existing().allowedUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(storyId) &&
+                       incoming().authorUid == request.auth.uid &&
+                       incoming().keys().hasAll(['authorUid', 'authorName', 'type', 'content', 'allowedUids', 'createdAt', 'expiresAt']) &&
+                       incoming().keys().hasOnly(['authorUid', 'authorName', 'authorPhotoUrl', 'type', 'content', 'gradientId', 'allowedUids', 'createdAt', 'expiresAt']) &&
+                       isValidStory(incoming());
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+                       isValidId(storyId) &&
+                       existing().authorUid == request.auth.uid;
     }
   }
 }

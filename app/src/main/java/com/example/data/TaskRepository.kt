@@ -738,20 +738,23 @@ class TaskRepository(
         }
         return try {
             requireUserId()
+            val payload = hashMapOf<String, Any>(
+                "status" to status.raw,
+                "missedReason" to (cleanReason ?: FieldValue.delete()),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
             db.collection("tasks").document(taskId)
-                .update(
-                    mapOf(
-                        "status" to status.raw,
-                        "missedReason" to (cleanReason ?: FieldValue.delete()),
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    )
-                )
+                .update(payload)
                 .await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
+        } catch (e: Throwable) {
+            try {
+                handleFirestoreError(e, OperationType.UPDATE, path)
+            } catch (_: Throwable) {
+                // Never crash while logging a Firestore error.
+            }
             Result.failure(e)
         }
     }
@@ -1505,6 +1508,8 @@ class TaskRepository(
         inviteCode: String,
         activeLinks: List<PartnerLink>,
         allInviteCodes: List<String>,
+        state: String?,
+        district: String?,
     ): Result<Unit> {
         val cleanName = displayName.trim().take(80)
         if (cleanName.isEmpty()) return Result.failure(IllegalArgumentException("Name cannot be empty."))
@@ -1512,6 +1517,8 @@ class TaskRepository(
             return Result.failure(IllegalArgumentException("Enter a valid age (5–120)."))
         }
         val cleanGender = gender?.takeIf { it in setOf("MALE", "FEMALE", "OTHER") }
+        val cleanState = state?.trim()?.take(80)?.takeIf { it.isNotEmpty() }
+        val cleanDistrict = district?.trim()?.take(80)?.takeIf { it.isNotEmpty() }
         val cleanPhoto = photoBase64?.takeIf { it.isNotBlank() && it.length <= 100_000 }
         val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("Sign-in required."))
         val path = "users/$uid"
@@ -1527,6 +1534,8 @@ class TaskRepository(
             )
             userUpdates["age"] = age ?: FieldValue.delete()
             userUpdates["gender"] = cleanGender ?: FieldValue.delete()
+            userUpdates["state"] = cleanState ?: FieldValue.delete()
+            userUpdates["district"] = cleanDistrict ?: FieldValue.delete()
             userUpdates["photoBase64"] = cleanPhoto ?: FieldValue.delete()
             batch.update(db.collection("users").document(uid), userUpdates)
 
@@ -1623,19 +1632,26 @@ class TaskRepository(
         themePreset: String,
         darkModePref: String,
         frostedGlassEnabled: Boolean,
+        glassThemeId: String?,
+        tabThemesJson: String?,
     ): Result<Unit> {
         val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("Sign-in required."))
         val path = "users/$uid"
         return try {
+            val payload = mutableMapOf<String, Any?>(
+                "themePreset" to themePreset,
+                "darkModePref" to darkModePref,
+                "frostedGlassEnabled" to frostedGlassEnabled,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            if (glassThemeId != null) {
+                payload["glassThemeId"] = glassThemeId.take(48)
+            }
+            if (tabThemesJson != null) {
+                payload["tabThemesJson"] = tabThemesJson.take(3950)
+            }
             db.collection("users").document(uid)
-                .update(
-                    mapOf(
-                        "themePreset" to themePreset,
-                        "darkModePref" to darkModePref,
-                        "frostedGlassEnabled" to frostedGlassEnabled,
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    )
-                )
+                .update(payload)
                 .await()
             Result.success(Unit)
         } catch (e: CancellationException) {

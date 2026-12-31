@@ -147,6 +147,8 @@ interface TaskDataSource {
         inviteCode: String,
         activeLinks: List<PartnerLink>,
         allInviteCodes: List<String> = emptyList(),
+        state: String? = null,
+        district: String? = null,
     ): Result<Unit>
 
     suspend fun markProfileCompleted(): Result<Unit>
@@ -162,6 +164,8 @@ interface TaskDataSource {
         themePreset: String,
         darkModePref: String,
         frostedGlassEnabled: Boolean,
+        glassThemeId: String? = null,
+        tabThemesJson: String? = null,
     ): Result<Unit>
 
     suspend fun saveAiInsight(insight: GeneratedAiInsight): Result<Unit>

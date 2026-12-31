@@ -2,6 +2,7 @@ package com.example.ui.theme
 
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -40,6 +41,7 @@ data class GlassStyle(
     val enabled: Boolean = true,
     val hasPoster: Boolean = false,
     val isDark: Boolean = false,
+    val accentTint: Color = Color.Unspecified,
 ) {
     /**
      * Translucent surface fill for task cards, profile cards, and dashboard panels.
@@ -92,14 +94,19 @@ data class GlassStyle(
     }
 
     /**
-     * Thin subtle light/white border stroke (`1.dp`) for iOS-style crystal glass edges.
+     * Thin subtle frosted-glass border stroke (`1.dp`) softly blended with the active tab's accent color.
      */
     fun border(width: Dp = 1.dp): BorderStroke? {
         if (!enabled) return null
-        val color = if (isDark) {
-            Color.White.copy(alpha = if (hasPoster) 0.24f else 0.16f)
+        val baseWhite = if (isDark) {
+            Color.White.copy(alpha = if (hasPoster) 0.22f else 0.14f)
         } else {
-            Color.White.copy(alpha = if (hasPoster) 0.68f else 0.55f)
+            Color.White.copy(alpha = if (hasPoster) 0.68f else 0.56f)
+        }
+        val color = if (accentTint != Color.Unspecified) {
+            lerp(baseWhite, accentTint.copy(alpha = if (isDark) 0.34f else 0.28f), 0.55f)
+        } else {
+            baseWhite
         }
         return BorderStroke(width, color)
     }
@@ -107,10 +114,17 @@ data class GlassStyle(
     /**
      * Subtle divider line between glass bar and scrolling body.
      */
-    fun barEdgeColor(): Color = if (isDark) {
-        Color.White.copy(alpha = if (hasPoster) 0.18f else 0.12f)
-    } else {
-        Color.White.copy(alpha = if (hasPoster) 0.55f else 0.45f)
+    fun barEdgeColor(): Color {
+        val base = if (isDark) {
+            Color.White.copy(alpha = if (hasPoster) 0.18f else 0.12f)
+        } else {
+            Color.White.copy(alpha = if (hasPoster) 0.55f else 0.45f)
+        }
+        return if (accentTint != Color.Unspecified) {
+            lerp(base, accentTint.copy(alpha = if (isDark) 0.36f else 0.24f), 0.52f)
+        } else {
+            base
+        }
     }
 }
 
@@ -413,8 +427,11 @@ fun SankalpTheme(
     content: @Composable () -> Unit,
 ) {
     val isDark = resolveDarkTheme(appearance.darkMode)
-    val baseScheme = remember(appearance.palette, isDark) {
-        colorSchemeFor(appearance.palette, isDark)
+    val globalPreset = remember(appearance.globalGlassThemeId) {
+        GlassThemeLibrary.byId(appearance.globalGlassThemeId)
+    }
+    val baseScheme = remember(appearance.palette, globalPreset, isDark) {
+        globalPreset?.toColorScheme(isDark) ?: colorSchemeFor(appearance.palette, isDark)
     }
     val colorScheme = remember(baseScheme, appearance.textColor) {
         if (appearance.textColor == TextColorPreset.AUTO) {
@@ -429,11 +446,12 @@ fun SankalpTheme(
             )
         }
     }
-    val glass = remember(appearance.frostedGlassEnabled, appearance.hasActivePoster, isDark) {
+    val glass = remember(appearance.frostedGlassEnabled, appearance.hasActivePoster, isDark, globalPreset) {
         GlassStyle(
             enabled = appearance.frostedGlassEnabled,
             hasPoster = appearance.hasActivePoster,
             isDark = isDark,
+            accentTint = globalPreset?.primary ?: Color.Unspecified,
         )
     }
 
@@ -456,70 +474,70 @@ fun SankalpTheme(
 }
 
 enum class TabAccentKind(val previewDot: Color) {
-    GENERAL(Color(0xFF90CAF9)),
-    STUDY(Color(0xFFA5D6A7)),
-    WORKOUT(Color(0xFFFFCC80)),
-    PARTNER(Color(0xFFCE93D8)),
+    GENERAL(Color(0xFF4C8DFF)), // Tasks: Royal Blue / Cyan
+    STUDY(Color(0xFF34D399)),   // My Progress: Emerald Green / Teal
+    WORKOUT(Color(0xFFFFAB76)),
+    PARTNER(Color(0xFFFBBF24)), // Circle: Amber Gold / Warm Violet
 }
 
 fun pastelColorSchemeFor(tab: TabAccentKind): ColorScheme = when (tab) {
     TabAccentKind.GENERAL -> lightColorScheme(
-        primary = Color(0xFF1565C0),
+        primary = Color(0xFF1D4ED8),
         onPrimary = Color.White,
-        primaryContainer = Color(0xFFBBDEFB),
-        onPrimaryContainer = Color(0xFF0D253F),
-        secondary = Color(0xFF0277BD),
+        primaryContainer = Color(0xFFDBEAFE),
+        onPrimaryContainer = Color(0xFF0A2463),
+        secondary = Color(0xFF0891B2),
         onSecondary = Color.White,
-        secondaryContainer = Color(0xFFD4ECFC),
-        onSecondaryContainer = Color(0xFF0A2A43),
-        tertiary = Color(0xFF283593),
+        secondaryContainer = Color(0xFFCFFAFE),
+        onSecondaryContainer = Color(0xFF063440),
+        tertiary = Color(0xFF0284C7),
         onTertiary = Color.White,
-        tertiaryContainer = Color(0xFFE1E7F9),
-        onTertiaryContainer = Color(0xFF141E4A),
-        background = Color(0xFFE3F2FD),
-        onBackground = Color(0xFF16202A),
-        surface = Color(0xFFE3F2FD),
-        onSurface = Color(0xFF16202A),
-        surfaceVariant = Color(0xFFD6E8F8),
-        onSurfaceVariant = Color(0xFF435362),
-        surfaceContainerLowest = Color(0xFFF8FCFF),
-        surfaceContainerLow = Color(0xFFEFF7FE),
-        surfaceContainer = Color(0xFFE3F2FD),
-        surfaceContainerHigh = Color(0xFFD5E9FA),
-        surfaceContainerHighest = Color(0xFFC5E0F7),
-        outline = Color(0xFF7B98B2),
-        outlineVariant = Color(0xFFAEC6DB),
+        tertiaryContainer = Color(0xFFE0F2FE),
+        onTertiaryContainer = Color(0xFF082F49),
+        background = Color(0xFFEDF4FF),
+        onBackground = Color(0xFF121C2A),
+        surface = Color(0xFFEDF4FF),
+        onSurface = Color(0xFF121C2A),
+        surfaceVariant = Color(0xFFDCEAFF),
+        onSurfaceVariant = Color(0xFF3E5066),
+        surfaceContainerLowest = Color(0xFFF8FBFF),
+        surfaceContainerLow = Color(0xFFF2F7FF),
+        surfaceContainer = Color(0xFFEDF4FF),
+        surfaceContainerHigh = Color(0xFFDAE8FC),
+        surfaceContainerHighest = Color(0xFFCAE0FA),
+        outline = Color(0xFF7B98B8),
+        outlineVariant = Color(0xFFB0C8E4),
         error = MissedRed,
         onError = Color.White,
         errorContainer = MissedRedContainer,
     )
 
     TabAccentKind.STUDY -> lightColorScheme(
-        primary = Color(0xFF2E7D32),
+        primary = Color(0xFF059669),
         onPrimary = Color.White,
-        primaryContainer = Color(0xFFC8E6C9),
-        onPrimaryContainer = Color(0xFF102B13),
-        secondary = Color(0xFF00796B),
+        primaryContainer = Color(0xFFD1FAE5),
+        onPrimaryContainer = Color(0xFF063D2B),
+        secondary = Color(0xFF0D9488),
         onSecondary = Color.White,
-        secondaryContainer = Color(0xFFCCEBE6),
-        onSecondaryContainer = Color(0xFF062925),
-        tertiary = Color(0xFF2E7D32),
+        secondaryContainer = Color(0xFFCCFBF1),
+        onSecondaryContainer = Color(0xFF063732),
+        tertiary = Color(0xFF047857),
         onTertiary = Color.White,
-        tertiaryContainer = Color(0xFFD6F0D8),
-        onTertiaryContainer = Color(0xFF102B13),
-        background = Color(0xFFE8F5E9),
-        onBackground = Color(0xFF162319),
-        surface = Color(0xFFE8F5E9),
-        onSurface = Color(0xFF162319),
-        surfaceVariant = Color(0xFFD9EEDA),
-        onSurfaceVariant = Color(0xFF405644),
-        surfaceContainerLowest = Color(0xFFF9FFFA),
-        surfaceContainerLow = Color(0xFFF0FAF1),
-        surfaceContainer = Color(0xFFE8F5E9),
-        surfaceContainerHigh = Color(0xFFD7EED8),
-        surfaceContainerHighest = Color(0xFFC8E6CA),
-        outline = Color(0xFF7EA382),
-        outlineVariant = Color(0xFFB1D1B4),
+        tertiaryContainer = Color(0xFFD6F5E8),
+        onTertiaryContainer = Color(0xFF073123),
+        background = Color(0xFFECFAF5),
+        onBackground = Color(0xFF10241D),
+        surface = Color(0xFFECFAF5),
+        onSurface = Color(0xFF10241D),
+        surfaceVariant = Color(0xFFD7F0E6),
+        onSurfaceVariant = Color(0xFF39554B),
+        surfaceContainerLowest = Color(0xFFF8FFFC),
+        surfaceContainerLow = Color(0xFFF0FBF7),
+        surfaceContainer = Color(0xFFECFAF5),
+        surfaceContainerHigh = Color(0xFFD6EFE5),
+        surfaceContainerHighest = Color(0xFFC5E6D9),
+        outline = Color(0xFF72A391),
+        outlineVariant = Color(0xFFAAD2C2),
         error = MissedRed,
         onError = Color.White,
         errorContainer = MissedRedContainer,
@@ -557,31 +575,31 @@ fun pastelColorSchemeFor(tab: TabAccentKind): ColorScheme = when (tab) {
     )
 
     TabAccentKind.PARTNER -> lightColorScheme(
-        primary = Color(0xFF7B1FA2),
+        primary = Color(0xFFB45309),
         onPrimary = Color.White,
-        primaryContainer = Color(0xFFE1BEE7),
-        onPrimaryContainer = Color(0xFF2A0B38),
-        secondary = Color(0xFF8E24AA),
+        primaryContainer = Color(0xFFFEF3C7),
+        onPrimaryContainer = Color(0xFF3D2100),
+        secondary = Color(0xFF7C3AED),
         onSecondary = Color.White,
-        secondaryContainer = Color(0xFFECD4F1),
-        onSecondaryContainer = Color(0xFF2F0E3B),
-        tertiary = Color(0xFF5E35B1),
+        secondaryContainer = Color(0xFFEDE9FE),
+        onSecondaryContainer = Color(0xFF2E1065),
+        tertiary = Color(0xFF9333EA),
         onTertiary = Color.White,
-        tertiaryContainer = Color(0xFFE3DCF7),
-        onTertiaryContainer = Color(0xFF1E1042),
-        background = Color(0xFFF3E5F5),
-        onBackground = Color(0xFF211526),
-        surface = Color(0xFFF3E5F5),
-        onSurface = Color(0xFF211526),
-        surfaceVariant = Color(0xFFEAD5EE),
-        onSurfaceVariant = Color(0xFF53415C),
-        surfaceContainerLowest = Color(0xFFFDF9FF),
-        surfaceContainerLow = Color(0xFFF8EFFA),
-        surfaceContainer = Color(0xFFF3E5F5),
-        surfaceContainerHigh = Color(0xFFE9D4EC),
-        surfaceContainerHighest = Color(0xFFDFC2E3),
-        outline = Color(0xFF9F7FA7),
-        outlineVariant = Color(0xFFCEB2D4),
+        tertiaryContainer = Color(0xFFF3E8FF),
+        onTertiaryContainer = Color(0xFF3B0764),
+        background = Color(0xFFFDF6EE),
+        onBackground = Color(0xFF261B17),
+        surface = Color(0xFFFDF6EE),
+        onSurface = Color(0xFF261B17),
+        surfaceVariant = Color(0xFFF3E6DA),
+        onSurfaceVariant = Color(0xFF5E4B42),
+        surfaceContainerLowest = Color(0xFFFFFCF8),
+        surfaceContainerLow = Color(0xFFFCF7F0),
+        surfaceContainer = Color(0xFFFDF6EE),
+        surfaceContainerHigh = Color(0xFFF3E6D8),
+        surfaceContainerHighest = Color(0xFFEAD9C9),
+        outline = Color(0xFFB3947A),
+        outlineVariant = Color(0xFFDCC4B0),
         error = MissedRed,
         onError = Color.White,
         errorContainer = MissedRedContainer,
@@ -600,36 +618,38 @@ fun TabAccentKind.defaultPreset(): TabThemePreset = when (this) {
  * specular borders, and ambient glow orbs look crisp and dimensional without turning bright white.
  */
 fun darkGlassColorSchemeFor(tab: TabAccentKind): ColorScheme = when (tab) {
+    // Tasks Tab: Soft Royal Blue / Cyan ambient frosted-glass theme
     TabAccentKind.GENERAL -> buildDarkScheme(
-        primary = Color(0xFF64B5F6),
-        onPrimary = Color(0xFF002F52),
-        primaryContainer = Color(0xFF132D4A),
-        onPrimaryContainer = Color(0xFFD2E8FF),
-        secondary = Color(0xFF4FC3F7),
-        onSecondary = Color(0xFF003247),
-        secondaryContainer = Color(0xFF0F3B52),
-        onSecondaryContainer = Color(0xFFCDEEFF),
-        tertiary = Color(0xFF90CAF9),
-        onTertiary = Color(0xFF0A2E4D),
-        tertiaryContainer = Color(0xFF193C5C),
-        onTertiaryContainer = Color(0xFFDCEEFF),
-        background = Color(0xFF0B121B),
+        primary = Color(0xFF5B9BFF),
+        onPrimary = Color(0xFF041C40),
+        primaryContainer = Color(0xFF132A4F),
+        onPrimaryContainer = Color(0xFFD6E6FF),
+        secondary = Color(0xFF22D3EE),
+        onSecondary = Color(0xFF002F38),
+        secondaryContainer = Color(0xFF0C3847),
+        onSecondaryContainer = Color(0xFFC4F6FF),
+        tertiary = Color(0xFF7DD3FC),
+        onTertiary = Color(0xFF062C42),
+        tertiaryContainer = Color(0xFF11354D),
+        onTertiaryContainer = Color(0xFFD8F2FF),
+        background = Color(0xFF0A111F),
     )
 
+    // My Progress Tab: Soft Emerald Green / Teal ambient frosted-glass theme
     TabAccentKind.STUDY -> buildDarkScheme(
-        primary = Color(0xFF66D9A6),
-        onPrimary = Color(0xFF003824),
-        primaryContainer = Color(0xFF123327),
-        onPrimaryContainer = Color(0xFFC6F5DE),
-        secondary = Color(0xFF81C784),
-        onSecondary = Color(0xFF0B3812),
-        secondaryContainer = Color(0xFF194220),
-        onSecondaryContainer = Color(0xFFD1F2D4),
-        tertiary = Color(0xFF4DD0B8),
-        onTertiary = Color(0xFF003730),
-        tertiaryContainer = Color(0xFF0F3E37),
-        onTertiaryContainer = Color(0xFFC4F5EC),
-        background = Color(0xFF0B1511),
+        primary = Color(0xFF34D399),
+        onPrimary = Color(0xFF003321),
+        primaryContainer = Color(0xFF0E352A),
+        onPrimaryContainer = Color(0xFFC8FBE7),
+        secondary = Color(0xFF2DD4BF),
+        onSecondary = Color(0xFF00332E),
+        secondaryContainer = Color(0xFF0D3A37),
+        onSecondaryContainer = Color(0xFFC2FAF3),
+        tertiary = Color(0xFF6EE7B7),
+        onTertiary = Color(0xFF003320),
+        tertiaryContainer = Color(0xFF123B2D),
+        onTertiaryContainer = Color(0xFFD5FCEE),
+        background = Color(0xFF081413),
     )
 
     TabAccentKind.WORKOUT -> buildDarkScheme(
@@ -648,20 +668,21 @@ fun darkGlassColorSchemeFor(tab: TabAccentKind): ColorScheme = when (tab) {
         background = Color(0xFF15100D),
     )
 
+    // Circle Tab: Soft Amber Gold / Warm Violet ambient frosted-glass theme
     TabAccentKind.PARTNER -> buildDarkScheme(
-        primary = Color(0xFFCE93D8),
-        onPrimary = Color(0xFF3D0E47),
-        primaryContainer = Color(0xFF311B3F),
-        onPrimaryContainer = Color(0xFFF3D9F8),
-        secondary = Color(0xFFB39DDB),
-        onSecondary = Color(0xFF28154E),
-        secondaryContainer = Color(0xFF2D1E4B),
-        onSecondaryContainer = Color(0xFFE7DEFC),
-        tertiary = Color(0xFFF48FB1),
-        onTertiary = Color(0xFF4F0E27),
-        tertiaryContainer = Color(0xFF471B2E),
-        onTertiaryContainer = Color(0xFFFFD8E6),
-        background = Color(0xFF130E19),
+        primary = Color(0xFFFBBF24),
+        onPrimary = Color(0xFF3A2500),
+        primaryContainer = Color(0xFF3B2810),
+        onPrimaryContainer = Color(0xFFFFF0C7),
+        secondary = Color(0xFFA78BFA),
+        onSecondary = Color(0xFF251054),
+        secondaryContainer = Color(0xFF2F1F52),
+        onSecondaryContainer = Color(0xFFECE4FF),
+        tertiary = Color(0xFFF59E0B),
+        onTertiary = Color(0xFF3B1E00),
+        tertiaryContainer = Color(0xFF3F2318),
+        onTertiaryContainer = Color(0xFFFFE8C2),
+        background = Color(0xFF140F17),
     )
 }
 
@@ -908,6 +929,7 @@ fun TabPastelTheme(
     enabled: Boolean,
     appearance: AppearanceSettings,
     override: TabThemeOverride = TabThemeOverride(),
+    glassPresetOverride: GlassThemePreset? = null,
     preferDarkMode: Boolean = resolveDarkTheme(appearance.darkMode),
     content: @Composable (isTabDark: Boolean) -> Unit,
 ) {
@@ -915,10 +937,27 @@ fun TabPastelTheme(
         content(preferDarkMode)
         return
     }
-    val (target, isTabDark) = remember(tab, override, preferDarkMode) {
-        resolveTabColorScheme(tab, override, preferDarkMode)
+    val (target, isTabDark) = remember(tab, override, glassPresetOverride, preferDarkMode, appearance.textColor) {
+        if (glassPresetOverride != null) {
+            val baseScheme = glassPresetOverride.toColorScheme(preferDarkMode)
+            val finalScheme = if (appearance.textColor == TextColorPreset.AUTO) {
+                baseScheme
+            } else {
+                val safeOnBg = ensureReadableTextColor(appearance.textColor.color, baseScheme.background, preferDarkMode)
+                val safeOnCard = ensureReadableTextColor(appearance.textColor.color, baseScheme.surfaceContainerLowest, preferDarkMode)
+                val safeOnSurface = if (contrastRatio(safeOnBg, baseScheme.surfaceContainerLowest) >= 4.5f) safeOnBg else safeOnCard
+                baseScheme.copy(
+                    onBackground = safeOnBg,
+                    onSurface = safeOnSurface,
+                    onSurfaceVariant = safeOnSurface.copy(alpha = if (preferDarkMode) 0.78f else 0.74f),
+                )
+            }
+            finalScheme to preferDarkMode
+        } else {
+            resolveTabColorScheme(tab, override, preferDarkMode)
+        }
     }
-    val animSpec = tween<Color>(durationMillis = 320)
+    val animSpec = tween<Color>(durationMillis = 420, easing = FastOutSlowInEasing)
 
     val primary by animateColorAsState(target.primary, animSpec, label = "tab_primary")
     val onPrimary by animateColorAsState(target.onPrimary, animSpec, label = "tab_on_primary")
@@ -972,11 +1011,12 @@ fun TabPastelTheme(
         outlineVariant = outlineVariant,
     )
 
-    val tabGlass = remember(appearance.frostedGlassEnabled, isTabDark) {
+    val tabGlass = remember(appearance.frostedGlassEnabled, isTabDark, primary) {
         GlassStyle(
             enabled = appearance.frostedGlassEnabled,
             hasPoster = false,
             isDark = isTabDark,
+            accentTint = primary,
         )
     }
 
@@ -1059,20 +1099,23 @@ fun BackdropPosterLayer(
                     modifier = Modifier
                         .fillMaxSize()
                         .drawWithCache {
+                            if (size.width <= 0f || size.height <= 0f) {
+                                return@drawWithCache onDrawBehind { drawRect(color = bgBase) }
+                            }
                             val topLeftOrb = Brush.radialGradient(
                                 colors = listOf(primaryGlow, primarySoft, Color.Transparent),
                                 center = Offset(size.width * 0.16f, size.height * 0.08f),
-                                radius = size.maxDimension * 0.62f,
+                                radius = (size.maxDimension * 0.62f).coerceAtLeast(1f),
                             )
                             val midRightOrb = Brush.radialGradient(
                                 colors = listOf(tertiaryGlow, Color.Transparent),
                                 center = Offset(size.width * 0.92f, size.height * 0.42f),
-                                radius = size.maxDimension * 0.48f,
+                                radius = (size.maxDimension * 0.48f).coerceAtLeast(1f),
                             )
                             val bottomOrb = Brush.radialGradient(
                                 colors = listOf(secondaryGlow, Color.Transparent),
                                 center = Offset(size.width * 0.72f, size.height * 0.92f),
-                                radius = size.maxDimension * 0.56f,
+                                radius = (size.maxDimension * 0.56f).coerceAtLeast(1f),
                             )
                             onDrawBehind {
                                 drawRect(color = bgBase)

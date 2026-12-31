@@ -35,6 +35,8 @@ val OutlineVariantLight = Color(0xFFC2CBC7)
 // Semantic Status Tokens
 val SuccessGreen = Color(0xFF1E7E4E)
 val SuccessGreenContainer = Color(0xFFD6F2E2)
+val CompletedGlassEmerald = Color(0xFF10B981)
+val CompletedGlassEmeraldLight = Color(0xFF6EE7B7)
 val MissedRed = Color(0xFFC63D3D)
 val MissedRedContainer = Color(0xFFFCE0E0)
 val PendingAmber = Color(0xFFC87D16)

@@ -72,6 +72,8 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
                 displayName = json.optString("displayName").ifBlank { defaultProfile().displayName },
                 age = if (json.has("age") && !json.isNull("age")) json.optInt("age") else null,
                 gender = json.optString("gender").takeIf { it.isNotBlank() },
+                state = json.optString("state").takeIf { it.isNotBlank() },
+                district = json.optString("district").takeIf { it.isNotBlank() },
                 photoBase64 = json.optString("photoBase64").takeIf { it.isNotBlank() },
                 profileCompleted = json.optBoolean("profileCompleted", true),
                 reminderEnabled = json.optBoolean("reminderEnabled", true),
@@ -91,6 +93,8 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
                 put("displayName", profile.displayName)
                 if (profile.age != null) put("age", profile.age)
                 if (!profile.gender.isNullOrBlank()) put("gender", profile.gender)
+                if (!profile.state.isNullOrBlank()) put("state", profile.state)
+                if (!profile.district.isNullOrBlank()) put("district", profile.district)
                 if (!profile.photoBase64.isNullOrBlank()) put("photoBase64", profile.photoBase64)
                 put("profileCompleted", profile.profileCompleted)
                 put("reminderEnabled", profile.reminderEnabled)
@@ -558,6 +562,8 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
         inviteCode: String,
         activeLinks: List<PartnerLink>,
         allInviteCodes: List<String>,
+        state: String?,
+        district: String?,
     ): Result<Unit> {
         val cleanName = displayName.trim().take(80)
         if (cleanName.isEmpty()) {
@@ -574,6 +580,8 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
             displayName = cleanName,
             age = age,
             gender = gender?.takeIf { it in setOf("MALE", "FEMALE", "OTHER") },
+            state = state?.trim()?.take(80)?.takeIf { it.isNotEmpty() },
+            district = district?.trim()?.take(80)?.takeIf { it.isNotEmpty() },
             photoBase64 = photoBase64?.takeIf { it.isNotBlank() },
             profileCompleted = profileCompleted,
         )
@@ -600,11 +608,15 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
         themePreset: String,
         darkModePref: String,
         frostedGlassEnabled: Boolean,
+        glassThemeId: String?,
+        tabThemesJson: String?,
     ): Result<Unit> {
         val updated = profileFlow.value.copy(
             themePreset = themePreset,
             darkModePref = darkModePref,
             frostedGlassEnabled = frostedGlassEnabled,
+            glassThemeId = glassThemeId ?: profileFlow.value.glassThemeId,
+            tabThemesJson = tabThemesJson ?: profileFlow.value.tabThemesJson,
         )
         persistProfile(updated)
         profileFlow.value = updated

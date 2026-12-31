@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -85,11 +87,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -102,6 +102,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -150,6 +151,8 @@ import com.example.ui.theme.MissedRed
 import com.example.ui.theme.MissedRedContainer
 import com.example.ui.theme.PendingAmber
 import com.example.ui.theme.PendingAmberContainer
+import com.example.ui.theme.CompletedGlassEmerald
+import com.example.ui.theme.CompletedGlassEmeraldLight
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.SuccessGreenContainer
 import com.example.ui.theme.floatingPressScale
@@ -348,83 +351,77 @@ fun DaySwitcherRow(
 ) {
     val s = appStrings()
     val glass = glassStyle()
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLow),
-        border = glass.border(),
-        modifier = modifier.fillMaxWidth(),
+    val activeAccent = MaterialTheme.colorScheme.primary
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            DayFilter.entries.forEach { day ->
-                val isSelected = day == selectedDay
-                val dayInteraction = remember { MutableInteractionSource() }
-                val dayPressed by dayInteraction.collectIsPressedAsState()
-                val bgColor by animateColorAsState(
-                    targetValue = if (isSelected) {
-                        MaterialTheme.colorScheme.surfaceContainerLowest
-                    } else {
-                        Color.Transparent
-                    },
-                    label = "day_bg",
-                )
-                val contentColor by animateColorAsState(
-                    targetValue = if (isSelected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    label = "day_fg",
-                )
+        DayFilter.entries.forEach { day ->
+            val isSelected = day == selectedDay
+            val dayInteraction = remember { MutableInteractionSource() }
+            val dayPressed by dayInteraction.collectIsPressedAsState()
+            val bgColor by animateColorAsState(
+                targetValue = if (isSelected) {
+                    if (glass.isDark) Color.White else activeAccent
+                } else {
+                    if (glass.isDark) Color.White.copy(alpha = 0.04f) else Color.Transparent
+                },
+                label = "day_chip_bg",
+            )
+            val borderColor by animateColorAsState(
+                targetValue = if (isSelected) {
+                    if (glass.isDark) Color.White else activeAccent
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (glass.isDark) 0.38f else 0.6f)
+                },
+                label = "day_chip_border",
+            )
+            val contentColor by animateColorAsState(
+                targetValue = if (isSelected) {
+                    if (glass.isDark) Color(0xFF0E1419) else Color.White
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.84f)
+                },
+                label = "day_chip_fg",
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .floatingPressScale(dayInteraction, pressedScale = 0.96f)
+                    .clickable(
+                        interactionSource = dayInteraction,
+                        indication = null,
+                        onClick = { onSelect(day) },
+                    )
+                    .testTag("day_tab_${day.name.lowercase()}"),
+            ) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(999.dp),
                     color = bgColor,
-                    tonalElevation = if (isSelected && !glass.enabled) 2.dp else 0.dp,
-                    border = if (isSelected && glass.enabled) {
-                        rememberGlassGlowBorder(active = dayPressed || isSelected)
-                    } else {
-                        null
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .floatingPressScale(dayInteraction, pressedScale = 0.96f)
-                        .glassSpecularHighlight(
-                            cornerRadius = 14.dp,
-                            glowActive = isSelected || dayPressed,
-                        )
-                        .minimumInteractiveComponentSize()
-                        .clickable(
-                            interactionSource = dayInteraction,
-                            indication = LocalIndication.current,
-                            onClick = { onSelect(day) },
-                        )
-                        .testTag("day_tab_${day.name.lowercase()}"),
+                    border = BorderStroke(if (isSelected) 1.2.dp else 1.dp, borderColor),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
                     ) {
                         Text(
                             text = day.localizedLabel(s),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             color = contentColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = DateKeys.shortLabel(
-                                DateKeys.keyForOffset(day.offsetDays),
-                                s.language.code,
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = contentColor.copy(alpha = 0.78f),
-                            maxLines = 1,
-                        )
+                        if (dayPressed) {
+                            Spacer(Modifier.width(2.dp))
+                        }
                     }
                 }
             }
@@ -439,6 +436,7 @@ fun TaskRowCard(
     isOwner: Boolean,
     showCategoryChip: Boolean = true,
     partnerJointStatus: TaskStatus? = null,
+    serialNumber: Int? = null,
     onSetStatus: (TaskStatus) -> Unit,
     onDelete: () -> Unit,
     onEdit: (() -> Unit)? = null,
@@ -455,12 +453,20 @@ fun TaskRowCard(
     val isAlarm = task.parsedReminderType == ReminderType.ALARM
     val showOwnerActions = isOwner && status != TaskStatus.PENDING_APPROVAL && status != TaskStatus.REJECTED
 
-    var actionsExpanded by rememberSaveable(task.id) { mutableStateOf(false) }
     var showReminderPicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
     val createdBadge = remember(task.createdAt, s.language.code, DateKeys.IST_ZONE_ID) {
         DateKeys.formatCreatedBadge(task.createdAt, s.language.code)
+    }
+    val scheduledTimeList = remember(task.reminderTime, task.reminderTimes, s.language) {
+        task.effectiveReminderTimes()
+            .map {
+                ReminderTimeHelper.formatDisplay(
+                    raw = it,
+                    isEnglish = s.language == AppLanguage.ENGLISH,
+                )
+            }
     }
     val isPartnerContext = !isOwner || task.createdByUid != task.ownerUid
     val taskEmoji = remember(task.taskIcon, task.title, category, isPartnerContext) {
@@ -468,10 +474,9 @@ fun TaskRowCard(
     }
 
     val borderColor = when {
-        status == TaskStatus.COMPLETED -> SuccessGreen.copy(alpha = 0.65f)
+        status == TaskStatus.COMPLETED -> CompletedGlassEmerald.copy(alpha = if (glass.isDark) 0.30f else 0.34f)
         status == TaskStatus.MISSED -> MissedRed.copy(alpha = 0.45f)
         status == TaskStatus.PENDING_APPROVAL -> PendingAmber.copy(alpha = 0.55f)
-        actionsExpanded -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
     }
 
@@ -483,14 +488,14 @@ fun TaskRowCard(
             if (isCompleted) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = SuccessGreen.copy(alpha = if (glass.isDark) 0.24f else 0.16f),
-                    border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.55f)),
+                    color = CompletedGlassEmerald.copy(alpha = if (glass.isDark) 0.16f else 0.12f),
+                    border = BorderStroke(0.9.dp, CompletedGlassEmerald.copy(alpha = 0.38f)),
                     modifier = Modifier.testTag("task_done_pill_${task.id}"),
                 ) {
                     Text(
                         text = s.taskDonePillLabel,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (glass.isDark) Color(0xFF81F2BA) else SuccessGreen,
+                        color = if (glass.isDark) CompletedGlassEmeraldLight else SuccessGreen,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     )
@@ -534,45 +539,6 @@ fun TaskRowCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                     )
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = if (isAlarm) {
-                    PendingAmberContainer.copy(alpha = 0.8f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                border = if (isAlarm) {
-                    BorderStroke(1.dp, PendingAmber.copy(alpha = 0.35f))
-                } else {
-                    null
-                },
-                modifier = Modifier.testTag("task_reminder_badge_${task.id}"),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                ) {
-                    Icon(
-                        imageVector = if (isAlarm) Icons.Rounded.Alarm else Icons.Rounded.Notifications,
-                        contentDescription = if (isAlarm) s.cdReminderAlarm else s.cdReminderNotification,
-                        tint = if (isAlarm) PendingAmber else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(13.dp),
-                    )
-                    if (!task.reminderTime.isNullOrBlank()) {
-                        Text(
-                            text = ReminderTimeHelper.formatDisplay(
-                                raw = task.reminderTime,
-                                isEnglish = s.language == AppLanguage.ENGLISH,
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isAlarm) PendingAmber else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = if (isAlarm) FontWeight.SemiBold else FontWeight.Normal,
-                        )
-                    }
                 }
             }
 
@@ -678,440 +644,366 @@ fun TaskRowCard(
         }
     }
 
-    val cardInteraction = remember { MutableInteractionSource() }
+    val baseCardColor = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest)
+    val completedCardColor = remember(baseCardColor, glass.isDark) {
+        CompletedGlassEmerald
+            .copy(alpha = if (glass.isDark) 0.10f else 0.08f)
+            .compositeOver(baseCardColor)
+    }
 
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = if (isCompleted) {
-            glass.tintedCardFill(SuccessGreen.copy(alpha = if (glass.isDark) 0.26f else 0.16f))
-        } else {
-            glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest)
-        },
+        color = if (isCompleted) completedCardColor else baseCardColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = if (status == TaskStatus.PENDING && !actionsExpanded && glass.enabled) {
+        border = if (status == TaskStatus.PENDING && glass.enabled) {
             glass.border()
         } else {
-            BorderStroke(if (actionsExpanded || isCompleted) 1.3.dp else 1.dp, borderColor)
+            BorderStroke(1.dp, borderColor)
         },
         tonalElevation = if (glass.enabled) 0.dp else 1.dp,
         modifier = modifier
             .fillMaxWidth()
             .glassSpecularHighlight(
                 cornerRadius = 20.dp,
-                glowActive = isCompleted || status == TaskStatus.PENDING_APPROVAL || actionsExpanded,
+                glowActive = status == TaskStatus.PENDING_APPROVAL,
                 accentColor = when (status) {
-                    TaskStatus.COMPLETED -> SuccessGreen
+                    TaskStatus.COMPLETED -> CompletedGlassEmerald
                     TaskStatus.PENDING_APPROVAL -> PendingAmber
                     else -> accent
                 },
-            )
-            .clip(RoundedCornerShape(20.dp))
-            .then(
-                if (showOwnerActions) {
-                    Modifier.clickable(
-                        interactionSource = cardInteraction,
-                        indication = LocalIndication.current,
-                        onClick = { actionsExpanded = !actionsExpanded },
-                    )
-                } else {
-                    Modifier
-                }
             )
             .testTag("task_item_card_${task.id}"),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
+                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            // Top Row: Serial number + Task title + Edit (pencil) button on the same row
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (showOwnerActions) {
-                    val checkInteraction = remember { MutableInteractionSource() }
-                    Box(
-                        contentAlignment = Alignment.Center,
+                if (serialNumber != null) {
+                    Text(
+                        text = "$serialNumber.",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = when {
+                            isCompleted -> if (glass.isDark) CompletedGlassEmeraldLight else SuccessGreen
+                            isMissed -> MissedRed
+                            else -> accent
+                        },
                         modifier = Modifier
-                            .floatingPressScale(checkInteraction, pressedScale = 0.90f)
-                            .minimumInteractiveComponentSize()
-                            .size(48.dp)
-                            .clickable(
-                                interactionSource = checkInteraction,
-                                indication = LocalIndication.current,
-                                onClick = {
-                                    onSetStatus(if (isCompleted) TaskStatus.PENDING else TaskStatus.COMPLETED)
-                                },
-                            )
-                            .testTag("task_check_${task.id}"),
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (isCompleted) SuccessGreen else Color.Transparent,
-                            border = BorderStroke(
-                                width = 2.dp,
-                                color = if (isCompleted) SuccessGreen else accent.copy(alpha = 0.65f),
-                            ),
-                            modifier = Modifier.size(26.dp),
-                        ) {
-                            if (isCompleted) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = s.markDone,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    val badgeBg = when (status) {
-                        TaskStatus.COMPLETED -> SuccessGreenContainer
-                        TaskStatus.MISSED -> MissedRedContainer
-                        TaskStatus.PENDING_APPROVAL -> PendingAmberContainer
-                        TaskStatus.REJECTED -> MissedRedContainer
-                        TaskStatus.PENDING -> categoryContainerColor(category)
-                    }
-                    val badgeTint = when (status) {
-                        TaskStatus.COMPLETED -> SuccessGreen
-                        TaskStatus.MISSED -> MissedRed
-                        TaskStatus.PENDING_APPROVAL -> PendingAmber
-                        TaskStatus.REJECTED -> MissedRed
-                        TaskStatus.PENDING -> accent
-                    }
-                    val badgeIcon = when (status) {
-                        TaskStatus.COMPLETED -> Icons.Rounded.Check
-                        TaskStatus.MISSED, TaskStatus.REJECTED -> Icons.Rounded.Close
-                        TaskStatus.PENDING_APPROVAL -> Icons.Rounded.Schedule
-                        TaskStatus.PENDING -> categoryIcon(category)
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = badgeBg,
-                        modifier = Modifier
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                            .size(34.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = badgeIcon,
-                                contentDescription = status.localizedLabel(s),
-                                tint = badgeTint,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
+                            .padding(end = 6.dp)
+                            .testTag("task_serial_${task.id}"),
+                    )
+                }
+
+                Text(
+                    text = task.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isMissed) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    textDecoration = TextDecoration.None,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                    border = BorderStroke(
+                        width = 0.8.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                    ),
+                    modifier = Modifier
+                        .padding(start = 6.dp, end = if (showOwnerActions && onEdit != null) 0.dp else 8.dp)
+                        .size(30.dp)
+                        .testTag("task_avatar_badge_${task.id}"),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = taskEmoji,
+                            fontSize = 15.sp,
+                            textAlign = TextAlign.Center,
+                        )
                     }
                 }
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                if (showOwnerActions && onEdit != null) {
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier.testTag("task_edit_${task.id}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = s.editTaskCd,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+
+            // Scheduled time & created badge neatly below the title row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (scheduledTimeList.isNotEmpty() && isAlarm) {
+                        PendingAmberContainer.copy(alpha = 0.85f)
+                    } else if (scheduledTimeList.isNotEmpty()) {
+                        accent.copy(alpha = if (glass.isDark) 0.16f else 0.12f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f)
+                    },
+                    border = BorderStroke(
+                        width = 0.7.dp,
+                        color = if (scheduledTimeList.isNotEmpty() && isAlarm) {
+                            PendingAmber.copy(alpha = 0.45f)
+                        } else if (scheduledTimeList.isNotEmpty()) {
+                            accent.copy(alpha = 0.35f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                        },
+                    ),
+                    modifier = Modifier.testTag("task_reminder_badge_${task.id}"),
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     ) {
-                        Text(
-                            text = task.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isMissed) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
+                        Icon(
+                            imageVector = if (isAlarm) Icons.Rounded.Alarm else Icons.Rounded.Schedule,
+                            contentDescription = if (isAlarm) s.cdReminderAlarm else s.cdReminderNotification,
+                            tint = when {
+                                scheduledTimeList.isNotEmpty() && isAlarm -> PendingAmber
+                                scheduledTimeList.isNotEmpty() -> accent
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
                             },
-                            textDecoration = TextDecoration.None,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.size(13.dp),
                         )
-
-                        if (createdBadge != null) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
-                                border = BorderStroke(
-                                    width = 0.5.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                ),
-                                modifier = Modifier.testTag("task_created_badge_${task.id}"),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Schedule,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(10.dp),
-                                    )
-                                    Text(
-                                        text = createdBadge,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (!task.notes.isNullOrBlank()) {
-                        Spacer(Modifier.height(2.dp))
                         Text(
-                            text = task.notes,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
+                            text = if (scheduledTimeList.isNotEmpty()) {
+                                scheduledTimeList.joinToString(", ")
+                            } else {
+                                createdBadge ?: s.taskActionReminderLabel
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = when {
+                                scheduledTimeList.isNotEmpty() && isAlarm -> PendingAmber
+                                scheduledTimeList.isNotEmpty() -> accent
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            fontWeight = if (scheduledTimeList.isNotEmpty()) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                    }
-
-                    if (!showOwnerActions) {
-                        Spacer(Modifier.height(6.dp))
-                        chipsContent()
-                    }
-
-                    if (isMissed && !task.missedReason.isNullOrBlank()) {
-                        Spacer(Modifier.height(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MissedRedContainer.copy(alpha = 0.65f),
-                            border = BorderStroke(1.dp, MissedRed.copy(alpha = 0.25f)),
-                            modifier = Modifier.testTag("task_missed_reason_${task.id}"),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Info,
-                                    contentDescription = null,
-                                    tint = MissedRed,
-                                    modifier = Modifier.size(13.dp),
-                                )
-                                Text(
-                                    text = "${s.missedReasonTagPrefix} ${task.missedReason}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MissedRed,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-
-                    if (task.isJointTask && isOwner) {
-                        val jointName = task.jointPartnerName?.ifBlank { s.defaultPartnerName } ?: s.defaultPartnerName
-                        val youSymbol = when (status) {
-                            TaskStatus.COMPLETED -> "✓"
-                            TaskStatus.MISSED -> "✕"
-                            else -> "⏳"
-                        }
-                        val youTint = when (status) {
-                            TaskStatus.COMPLETED -> SuccessGreen
-                            TaskStatus.MISSED -> MissedRed
-                            else -> PendingAmber
-                        }
-                        val partnerSymbol = when (partnerJointStatus) {
-                            TaskStatus.COMPLETED -> "✓"
-                            TaskStatus.MISSED -> "✕"
-                            else -> "⏳"
-                        }
-                        val partnerTint = when (partnerJointStatus) {
-                            TaskStatus.COMPLETED -> SuccessGreen
-                            TaskStatus.MISSED -> MissedRed
-                            else -> PendingAmber
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.testTag("task_joint_status_row_${task.id}"),
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = youTint.copy(alpha = 0.14f),
-                                border = BorderStroke(0.5.dp, youTint.copy(alpha = 0.35f)),
-                            ) {
-                                Text(
-                                    text = "${s.jointStatusYou} $youSymbol",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = youTint,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = partnerTint.copy(alpha = 0.14f),
-                                border = BorderStroke(0.5.dp, partnerTint.copy(alpha = 0.35f)),
-                            ) {
-                                Text(
-                                    text = "$jointName $partnerSymbol",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = partnerTint,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
                     }
                 }
-                if (!showOwnerActions) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                        ),
-                        modifier = Modifier
-                            .align(Alignment.CenterVertically)
-                            .padding(start = 6.dp, end = 4.dp)
-                            .size(38.dp)
-                            .testTag("task_avatar_badge_${task.id}"),
+
+                if (scheduledTimeList.isNotEmpty() && createdBadge != null) {
+                    Text(
+                        text = createdBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("task_created_badge_${task.id}"),
+                    )
+                }
+            }
+
+            if (!task.notes.isNullOrBlank()) {
+                Text(
+                    text = task.notes,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(end = 8.dp),
+                )
+            }
+
+            Box(modifier = Modifier.padding(end = 8.dp)) {
+                chipsContent()
+            }
+
+            if (isMissed && !task.missedReason.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MissedRedContainer.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, MissedRed.copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .padding(end = 8.dp)
+                        .testTag("task_missed_reason_${task.id}"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = taskEmoji,
-                                fontSize = 19.sp,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = MissedRed,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = "${s.missedReasonTagPrefix} ${task.missedReason}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MissedRed,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            if (task.isJointTask && isOwner) {
+                val jointName = task.jointPartnerName?.ifBlank { s.defaultPartnerName } ?: s.defaultPartnerName
+                val youSymbol = when (status) {
+                    TaskStatus.COMPLETED -> "✓"
+                    TaskStatus.MISSED -> "✕"
+                    else -> "⏳"
+                }
+                val youTint = when (status) {
+                    TaskStatus.COMPLETED -> SuccessGreen
+                    TaskStatus.MISSED -> MissedRed
+                    else -> PendingAmber
+                }
+                val partnerSymbol = when (partnerJointStatus) {
+                    TaskStatus.COMPLETED -> "✓"
+                    TaskStatus.MISSED -> "✕"
+                    else -> "⏳"
+                }
+                val partnerTint = when (partnerJointStatus) {
+                    TaskStatus.COMPLETED -> SuccessGreen
+                    TaskStatus.MISSED -> MissedRed
+                    else -> PendingAmber
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.testTag("task_joint_status_row_${task.id}"),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = youTint.copy(alpha = 0.14f),
+                        border = BorderStroke(0.5.dp, youTint.copy(alpha = 0.35f)),
+                    ) {
+                        Text(
+                            text = "${s.jointStatusYou} $youSymbol",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = youTint,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = partnerTint.copy(alpha = 0.14f),
+                        border = BorderStroke(0.5.dp, partnerTint.copy(alpha = 0.35f)),
+                    ) {
+                        Text(
+                            text = "$jointName $partnerSymbol",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = partnerTint,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
                     }
                 }
             }
 
             if (showOwnerActions) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
+                    modifier = Modifier.padding(end = 8.dp, top = 2.dp),
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 10.dp),
+                        .padding(end = 8.dp)
+                        .testTag("task_quick_actions_row_${task.id}"),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        chipsContent()
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                    val hasReminder = scheduledTimeList.isNotEmpty()
+                    TaskActionPillButton(
+                        icon = Icons.Rounded.Check,
+                        label = s.taskActionCompleteLabel,
+                        labelColor = if (isCompleted) {
+                            if (glass.isDark) CompletedGlassEmeraldLight else SuccessGreen
+                        } else {
+                            if (glass.isDark) CompletedGlassEmerald else SuccessGreen
+                        },
+                        containerColor = if (isCompleted) {
+                            CompletedGlassEmerald.copy(alpha = if (glass.isDark) 0.22f else 0.16f)
+                        } else {
+                            CompletedGlassEmerald.copy(alpha = if (glass.isDark) 0.10f else 0.08f)
+                        },
+                        borderColor = CompletedGlassEmerald.copy(
+                            alpha = if (isCompleted) 0.56f else 0.34f
                         ),
-                        modifier = Modifier
-                            .padding(start = 6.dp, end = if (onEdit != null) 2.dp else 4.dp)
-                            .size(36.dp)
-                            .testTag("task_avatar_badge_${task.id}"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = taskEmoji,
-                                fontSize = 18.sp,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
-                    if (onEdit != null) {
-                        IconButton(
-                            onClick = onEdit,
-                            modifier = Modifier.testTag("task_edit_${task.id}"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Edit,
-                                contentDescription = s.editTaskCd,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = actionsExpanded,
-                    enter = expandVertically(animationSpec = spring(stiffness = 380f)) + fadeIn(),
-                    exit = shrinkVertically(animationSpec = spring(stiffness = 380f)) + fadeOut(),
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                                .testTag("task_quick_actions_row_${task.id}"),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TaskCircleActionButton(
-                                icon = Icons.Rounded.Check,
-                                label = s.taskActionCompleteLabel,
-                                tint = SuccessGreen,
-                                containerColor = if (isCompleted) SuccessGreen else SuccessGreenContainer.copy(alpha = 0.85f),
-                                iconTint = if (isCompleted) Color.White else SuccessGreen,
-                                borderColor = SuccessGreen.copy(alpha = if (isCompleted) 0.9f else 0.45f),
-                                testTag = "task_action_complete_${task.id}",
-                                onClick = {
-                                    onSetStatus(if (isCompleted) TaskStatus.PENDING else TaskStatus.COMPLETED)
-                                    actionsExpanded = false
-                                },
-                            )
-                            TaskCircleActionButton(
-                                icon = Icons.Rounded.Close,
-                                label = s.taskActionMissedLabel,
-                                tint = MissedRed,
-                                containerColor = if (isMissed) MissedRed else MissedRedContainer.copy(alpha = 0.85f),
-                                iconTint = if (isMissed) Color.White else MissedRed,
-                                borderColor = MissedRed.copy(alpha = if (isMissed) 0.9f else 0.45f),
-                                testTag = "task_action_missed_${task.id}",
-                                onClick = {
-                                    onSetStatus(if (isMissed) TaskStatus.PENDING else TaskStatus.MISSED)
-                                    actionsExpanded = false
-                                },
-                            )
-                            TaskCircleActionButton(
-                                icon = Icons.Rounded.NotificationsActive,
-                                label = s.taskActionReminderLabel,
-                                tint = PendingAmber,
-                                containerColor = if (!task.reminderTime.isNullOrBlank()) {
-                                    PendingAmberContainer.copy(alpha = 0.95f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
-                                },
-                                iconTint = PendingAmber,
-                                borderColor = PendingAmber.copy(alpha = if (!task.reminderTime.isNullOrBlank()) 0.7f else 0.4f),
-                                testTag = "task_action_reminder_${task.id}",
-                                onClick = {
-                                    showReminderPicker = true
-                                },
-                            )
-                            TaskCircleActionButton(
-                                icon = Icons.Rounded.DeleteOutline,
-                                label = s.taskActionDeleteLabel,
-                                tint = MaterialTheme.colorScheme.error,
-                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
-                                iconTint = MaterialTheme.colorScheme.error,
-                                borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
-                                testTag = "task_action_delete_${task.id}",
-                                onClick = {
-                                    showDeleteConfirm = true
-                                },
-                            )
-                        }
-                    }
+                        testTag = "task_action_complete_${task.id}",
+                        onClick = {
+                            onSetStatus(if (isCompleted) TaskStatus.PENDING else TaskStatus.COMPLETED)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TaskActionPillButton(
+                        icon = Icons.Rounded.Close,
+                        label = s.taskActionMissedLabel,
+                        labelColor = if (isMissed) Color.White else MissedRed,
+                        containerColor = if (isMissed) MissedRed else MissedRed.copy(alpha = if (glass.isDark) 0.14f else 0.10f),
+                        borderColor = MissedRed.copy(alpha = if (isMissed) 0.9f else 0.40f),
+                        testTag = "task_action_missed_${task.id}",
+                        onClick = {
+                            onSetStatus(if (isMissed) TaskStatus.PENDING else TaskStatus.MISSED)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TaskActionPillButton(
+                        icon = Icons.Rounded.NotificationsActive,
+                        label = s.taskActionReminderLabel,
+                        labelColor = PendingAmber,
+                        containerColor = if (hasReminder) {
+                            PendingAmber.copy(alpha = if (glass.isDark) 0.22f else 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (glass.isDark) 0.55f else 0.85f)
+                        },
+                        borderColor = PendingAmber.copy(alpha = if (hasReminder) 0.65f else 0.35f),
+                        testTag = "task_action_reminder_${task.id}",
+                        onClick = { showReminderPicker = true },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TaskActionPillButton(
+                        icon = Icons.Rounded.DeleteOutline,
+                        label = s.taskActionDeleteLabel,
+                        labelColor = MaterialTheme.colorScheme.error,
+                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = if (glass.isDark) 0.38f else 0.55f),
+                        borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.40f),
+                        testTag = "task_action_delete_${task.id}",
+                        onClick = { showDeleteConfirm = true },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
@@ -1120,49 +1012,23 @@ fun TaskRowCard(
     if (showReminderPicker) {
         val parsedInitial = task.reminderTime?.let { ReminderTimeHelper.parse(it) }
         val nowCal = Calendar.getInstance(DateKeys.IST_TIME_ZONE)
-        val timePickerState = rememberTimePickerState(
-            initialHour = parsedInitial?.first ?: ((nowCal.get(Calendar.HOUR_OF_DAY) + 1) % 24),
+        WheelTimePickerDialog(
+            title = s.setTaskReminderTitle,
+            initialHour24 = parsedInitial?.first ?: ((nowCal.get(Calendar.HOUR_OF_DAY) + 1) % 24),
             initialMinute = parsedInitial?.second ?: 0,
-            is24Hour = false,
-        )
-        AlertDialog(
-            onDismissRequest = { showReminderPicker = false },
-            title = { Text(s.setTaskReminderTitle, fontWeight = FontWeight.Bold) },
-            text = {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    TimePicker(state = timePickerState)
+            confirmLabel = s.save,
+            dismissLabel = s.cancel,
+            confirmTestTag = "task_reminder_picker_confirm_${task.id}",
+            onConfirm = { hour, minute ->
+                val key = ReminderTimeHelper.formatKey(hour = hour, minute = minute)
+                if (onUpdateReminderTime != null) {
+                    onUpdateReminderTime(key)
+                } else if (onEdit != null) {
+                    onEdit()
                 }
+                showReminderPicker = false
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val key = ReminderTimeHelper.formatKey(
-                            hour = timePickerState.hour,
-                            minute = timePickerState.minute,
-                        )
-                        if (onUpdateReminderTime != null) {
-                            onUpdateReminderTime(key)
-                        } else if (onEdit != null) {
-                            onEdit()
-                        }
-                        showReminderPicker = false
-                        actionsExpanded = false
-                    },
-                    modifier = Modifier.testTag("task_reminder_picker_confirm_${task.id}"),
-                ) {
-                    Text(s.save)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showReminderPicker = false },
-                ) {
-                    Text(s.cancel)
-                }
-            },
+            onDismiss = { showReminderPicker = false },
         )
     }
 
@@ -1182,7 +1048,6 @@ fun TaskRowCard(
                 Button(
                     onClick = {
                         showDeleteConfirm = false
-                        actionsExpanded = false
                         onDelete()
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -1204,53 +1069,56 @@ fun TaskRowCard(
 }
 
 @Composable
-private fun TaskCircleActionButton(
+private fun TaskActionPillButton(
     icon: ImageVector,
     label: String,
-    tint: Color,
+    labelColor: Color,
     containerColor: Color,
-    iconTint: Color,
     borderColor: Color,
     testTag: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .floatingPressScale(interaction, pressedScale = 0.92f)
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier
+            .height(48.dp)
+            .floatingPressScale(interaction, pressedScale = 0.94f)
+            .clip(RoundedCornerShape(12.dp))
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
                 onClick = onClick,
             )
-            .padding(horizontal = 6.dp, vertical = 4.dp)
             .testTag(testTag),
     ) {
-        Surface(
-            shape = CircleShape,
-            color = containerColor,
-            border = BorderStroke(1.2.dp, borderColor),
-            modifier = Modifier.size(48.dp),
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = iconTint,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = labelColor,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 10.sp,
+                color = labelColor,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = tint,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-        )
     }
 }
 
@@ -1720,6 +1588,9 @@ fun AddTaskSheet(
     var repeatCount by remember(editingTask?.id) {
         mutableStateOf(editingTask?.repeatCountInt ?: 1)
     }
+    var reminderOptionsExpanded by remember(editingTask?.id) {
+        mutableStateOf(existingTimes.isNotEmpty())
+    }
     var showAddReminderTimePicker by remember { mutableStateOf(false) }
     var showAlarmTimePicker by remember { mutableStateOf(false) }
 
@@ -1836,43 +1707,20 @@ fun AddTaskSheet(
 
     if (showAddReminderTimePicker) {
         val defaultHour = (Calendar.getInstance(DateKeys.IST_TIME_ZONE).get(Calendar.HOUR_OF_DAY) + 1) % 24
-        val timePickerState = rememberTimePickerState(
-            initialHour = defaultHour,
+        WheelTimePickerDialog(
+            title = s.taskAddReminderTimeBtn,
+            initialHour24 = defaultHour,
             initialMinute = 0,
-            is24Hour = false,
-        )
-        AlertDialog(
-            onDismissRequest = { showAddReminderTimePicker = false },
-            containerColor = glass.dialogFill(MaterialTheme.colorScheme.surfaceContainerLowest),
-            title = {
-                Text(text = s.taskAddReminderTimeBtn, fontWeight = FontWeight.Bold)
+            confirmLabel = s.save,
+            dismissLabel = s.cancel,
+            confirmTestTag = "task_reminder_time_confirm",
+            onConfirm = { hour, minute ->
+                val key = ReminderTimeHelper.formatKey(hour = hour, minute = minute)
+                reminderTimes = (reminderTimes + key).distinct().sorted().take(ReminderTimeHelper.MAX_REMINDERS)
+                requestNotifIfNeeded()
+                showAddReminderTimePicker = false
             },
-            text = {
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    TimePicker(state = timePickerState)
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val key = ReminderTimeHelper.formatKey(
-                            hour = timePickerState.hour,
-                            minute = timePickerState.minute,
-                        )
-                        reminderTimes = (reminderTimes + key).distinct().sorted().take(ReminderTimeHelper.MAX_REMINDERS)
-                        requestNotifIfNeeded()
-                        showAddReminderTimePicker = false
-                    },
-                    modifier = Modifier.testTag("task_reminder_time_confirm"),
-                ) {
-                    Text(s.save)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddReminderTimePicker = false }) {
-                    Text(s.cancel)
-                }
-            },
+            onDismiss = { showAddReminderTimePicker = false },
         )
     }
 
@@ -1880,42 +1728,19 @@ fun AddTaskSheet(
         val existingParsed = alarmTime?.let { ReminderTimeHelper.parse(it) }
         val defaultHour = existingParsed?.first ?: ((Calendar.getInstance(DateKeys.IST_TIME_ZONE).get(Calendar.HOUR_OF_DAY) + 1) % 24)
         val defaultMinute = existingParsed?.second ?: 0
-        val timePickerState = rememberTimePickerState(
-            initialHour = defaultHour,
+        WheelTimePickerDialog(
+            title = s.taskReminderTimeLabel,
+            initialHour24 = defaultHour,
             initialMinute = defaultMinute,
-            is24Hour = false,
-        )
-        AlertDialog(
-            onDismissRequest = { showAlarmTimePicker = false },
-            containerColor = glass.dialogFill(MaterialTheme.colorScheme.surfaceContainerLowest),
-            title = {
-                Text(text = s.taskReminderTimeLabel, fontWeight = FontWeight.Bold)
+            confirmLabel = s.save,
+            dismissLabel = s.cancel,
+            confirmTestTag = "task_alarm_time_confirm",
+            onConfirm = { hour, minute ->
+                alarmTime = ReminderTimeHelper.formatKey(hour = hour, minute = minute)
+                requestNotifIfNeeded()
+                showAlarmTimePicker = false
             },
-            text = {
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    TimePicker(state = timePickerState)
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        alarmTime = ReminderTimeHelper.formatKey(
-                            hour = timePickerState.hour,
-                            minute = timePickerState.minute,
-                        )
-                        requestNotifIfNeeded()
-                        showAlarmTimePicker = false
-                    },
-                    modifier = Modifier.testTag("task_alarm_time_confirm"),
-                ) {
-                    Text(s.save)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAlarmTimePicker = false }) {
-                    Text(s.cancel)
-                }
-            },
+            onDismiss = { showAlarmTimePicker = false },
         )
     }
 
@@ -2067,129 +1892,216 @@ fun AddTaskSheet(
                 }
             }
 
-            // Expandable Reminder & Alarm buttons (controls hidden until clicked!)
-            Text(s.reminderTypeLabel, style = MaterialTheme.typography.labelLarge)
+            // Compact Reminder Toggle — reveals Notification & Alarm pills side-by-side when tapped.
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                val notifInteraction = remember { MutableInteractionSource() }
-                val alarmInteraction = remember { MutableInteractionSource() }
-
+                val mainReminderInteraction = remember { MutableInteractionSource() }
+                val hasActiveReminder = reminderEnabledExpanded || alarmEnabledExpanded
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (reminderEnabledExpanded) {
-                        MaterialTheme.colorScheme.primaryContainer
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (reminderOptionsExpanded || hasActiveReminder) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = if (glass.isDark) 0.22f else 0.14f)
                     } else {
                         glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLow)
                     },
-                    border = if (reminderEnabledExpanded) {
-                        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-                    } else {
-                        glass.border() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    },
+                    border = BorderStroke(
+                        width = if (reminderOptionsExpanded || hasActiveReminder) 1.25.dp else 1.dp,
+                        color = if (reminderOptionsExpanded || hasActiveReminder) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        },
+                    ),
                     modifier = Modifier
-                        .weight(1f)
-                        .floatingPressScale(notifInteraction, pressedScale = 0.96f)
-                        .glassSpecularHighlight(cornerRadius = 16.dp, glowActive = reminderEnabledExpanded)
+                        .floatingPressScale(mainReminderInteraction, pressedScale = 0.96f)
                         .minimumInteractiveComponentSize()
                         .clickable(
-                            interactionSource = notifInteraction,
+                            interactionSource = mainReminderInteraction,
                             indication = LocalIndication.current,
                             onClick = {
-                                val next = !reminderEnabledExpanded
-                                reminderEnabledExpanded = next
-                                if (next) {
+                                val nextExpanded = !reminderOptionsExpanded
+                                reminderOptionsExpanded = nextExpanded
+                                if (!nextExpanded) {
+                                    reminderEnabledExpanded = false
                                     alarmEnabledExpanded = false
-                                    reminderType = ReminderType.NOTIFICATION
-                                    requestNotifIfNeeded()
-                                    if (reminderTimes.isEmpty()) {
-                                        val nextHour = (Calendar.getInstance(DateKeys.IST_TIME_ZONE).get(Calendar.HOUR_OF_DAY) + 1) % 24
-                                        reminderTimes = listOf(ReminderTimeHelper.formatKey(nextHour, 0))
-                                    }
                                 }
                             },
                         )
-                        .testTag("reminder_type_notification"),
+                        .testTag("compact_reminder_toggle"),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(
+                            horizontal = if (reminderOptionsExpanded) 11.dp else 14.dp,
+                            vertical = 10.dp,
+                        ),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Notifications,
-                            contentDescription = s.cdReminderNotification,
-                            tint = if (reminderEnabledExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = s.taskReminderCompactLabel,
+                            tint = if (reminderOptionsExpanded || hasActiveReminder) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(16.dp),
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = s.taskReminderToggleTitle,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (reminderEnabledExpanded) FontWeight.Bold else FontWeight.Medium,
-                            color = if (reminderEnabledExpanded) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
+                        if (!reminderOptionsExpanded) {
+                            Text(
+                                text = s.taskReminderCompactLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (hasActiveReminder) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (alarmEnabledExpanded) {
-                        PendingAmberContainer
-                    } else {
-                        glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLow)
-                    },
-                    border = if (alarmEnabledExpanded) {
-                        BorderStroke(1.5.dp, PendingAmber)
-                    } else {
-                        glass.border() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .floatingPressScale(alarmInteraction, pressedScale = 0.96f)
-                        .glassSpecularHighlight(cornerRadius = 16.dp, glowActive = alarmEnabledExpanded, accentColor = PendingAmber)
-                        .minimumInteractiveComponentSize()
-                        .clickable(
-                            interactionSource = alarmInteraction,
-                            indication = LocalIndication.current,
-                            onClick = {
-                                val next = !alarmEnabledExpanded
-                                alarmEnabledExpanded = next
-                                if (next) {
-                                    reminderEnabledExpanded = false
-                                    reminderType = ReminderType.ALARM
-                                    canScheduleExact = TaskAlarmScheduler.canScheduleExactAlarms(context)
-                                    requestNotifIfNeeded()
-                                    if (alarmTime == null) {
-                                        val nextHour = (Calendar.getInstance(DateKeys.IST_TIME_ZONE).get(Calendar.HOUR_OF_DAY) + 1) % 24
-                                        alarmTime = ReminderTimeHelper.formatKey(nextHour, 0)
-                                    }
-                                }
-                            },
-                        )
-                        .testTag("reminder_type_alarm"),
+                AnimatedVisibility(
+                    visible = reminderOptionsExpanded,
+                    enter = fadeIn() + androidx.compose.animation.expandHorizontally(),
+                    exit = fadeOut() + androidx.compose.animation.shrinkHorizontally(),
+                    modifier = Modifier.weight(1f),
                 ) {
                     Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Alarm,
-                            contentDescription = s.cdReminderAlarm,
-                            tint = if (alarmEnabledExpanded) PendingAmber else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = s.taskAlarmToggleTitle,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (alarmEnabledExpanded) FontWeight.Bold else FontWeight.Medium,
-                            color = if (alarmEnabledExpanded) PendingAmber else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
+                        val notifInteraction = remember { MutableInteractionSource() }
+                        val alarmInteraction = remember { MutableInteractionSource() }
+
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (reminderEnabledExpanded) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLow)
+                            },
+                            border = BorderStroke(
+                                width = if (reminderEnabledExpanded) 1.4.dp else 1.dp,
+                                color = if (reminderEnabledExpanded) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                },
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .floatingPressScale(notifInteraction, pressedScale = 0.96f)
+                                .minimumInteractiveComponentSize()
+                                .clickable(
+                                    interactionSource = notifInteraction,
+                                    indication = LocalIndication.current,
+                                    onClick = {
+                                        val next = !reminderEnabledExpanded
+                                        reminderEnabledExpanded = next
+                                        if (next) {
+                                            alarmEnabledExpanded = false
+                                            reminderType = ReminderType.NOTIFICATION
+                                            requestNotifIfNeeded()
+                                            if (reminderTimes.isEmpty()) {
+                                                val nextHour = (Calendar.getInstance(DateKeys.IST_TIME_ZONE).get(Calendar.HOUR_OF_DAY) + 1) % 24
+                                                reminderTimes = listOf(ReminderTimeHelper.formatKey(nextHour, 0))
+                                            }
+                                        }
+                                    },
+                                )
+                                .testTag("reminder_type_notification"),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Notifications,
+                                    contentDescription = s.cdReminderNotification,
+                                    tint = if (reminderEnabledExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = s.taskReminderToggleTitle,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (reminderEnabledExpanded) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (reminderEnabledExpanded) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (alarmEnabledExpanded) {
+                                PendingAmberContainer
+                            } else {
+                                glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLow)
+                            },
+                            border = BorderStroke(
+                                width = if (alarmEnabledExpanded) 1.4.dp else 1.dp,
+                                color = if (alarmEnabledExpanded) {
+                                    PendingAmber
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                },
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .floatingPressScale(alarmInteraction, pressedScale = 0.96f)
+                                .minimumInteractiveComponentSize()
+                                .clickable(
+                                    interactionSource = alarmInteraction,
+                                    indication = LocalIndication.current,
+                                    onClick = {
+                                        val next = !alarmEnabledExpanded
+                                        alarmEnabledExpanded = next
+                                        if (next) {
+                                            reminderEnabledExpanded = false
+                                            reminderType = ReminderType.ALARM
+                                            canScheduleExact = TaskAlarmScheduler.canScheduleExactAlarms(context)
+                                            requestNotifIfNeeded()
+                                            if (alarmTime == null) {
+                                                val nextHour = (Calendar.getInstance(DateKeys.IST_TIME_ZONE).get(Calendar.HOUR_OF_DAY) + 1) % 24
+                                                alarmTime = ReminderTimeHelper.formatKey(nextHour, 0)
+                                            }
+                                        }
+                                    },
+                                )
+                                .testTag("reminder_type_alarm"),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Alarm,
+                                    contentDescription = s.cdReminderAlarm,
+                                    tint = if (alarmEnabledExpanded) PendingAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = s.taskAlarmToggleTitle,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (alarmEnabledExpanded) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (alarmEnabledExpanded) PendingAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -2596,10 +2508,12 @@ fun AddTaskSheet(
                             )
                         }
                     } else {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth(),
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 210.dp)
+                                .verticalScroll(rememberScrollState()),
                         ) {
                             resolvedPeople.forEach { person ->
                                 val isPicked = person.uid in selectedShareIds
@@ -2617,7 +2531,8 @@ fun AddTaskSheet(
                                         color = if (isPicked) accent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                                     ),
                                     modifier = Modifier
-                                        .floatingPressScale(pickInteraction, pressedScale = 0.96f)
+                                        .fillMaxWidth()
+                                        .floatingPressScale(pickInteraction, pressedScale = 0.98f)
                                         .glassSpecularHighlight(cornerRadius = 14.dp, glowActive = isPicked, accentColor = accent)
                                         .minimumInteractiveComponentSize()
                                         .clickable(
@@ -2635,20 +2550,23 @@ fun AddTaskSheet(
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
                                     ) {
                                         UserAvatar(
                                             name = person.name,
                                             photoBase64 = person.photoBase64,
-                                            size = 24.dp,
+                                            size = 30.dp,
                                         )
                                         Text(
                                             text = person.name.ifBlank { s.defaultPartnerName },
-                                            style = MaterialTheme.typography.labelMedium,
+                                            style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
                                         )
                                         RoleBadgePill(role = person.role)
                                         if (isPicked) {
@@ -2656,7 +2574,7 @@ fun AddTaskSheet(
                                                 imageVector = Icons.Rounded.Check,
                                                 contentDescription = null,
                                                 tint = accent,
-                                                modifier = Modifier.size(16.dp),
+                                                modifier = Modifier.size(18.dp),
                                             )
                                         }
                                     }
@@ -2801,10 +2719,12 @@ fun AddTaskSheet(
                             )
                         }
                     } else {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth(),
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 210.dp)
+                                .verticalScroll(rememberScrollState()),
                         ) {
                             inviteEligiblePeople.forEach { person ->
                                 val isPicked = person.uid in selectedInviteIds
@@ -2822,7 +2742,8 @@ fun AddTaskSheet(
                                         color = if (isPicked) accent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                                     ),
                                     modifier = Modifier
-                                        .floatingPressScale(pickInteraction, pressedScale = 0.96f)
+                                        .fillMaxWidth()
+                                        .floatingPressScale(pickInteraction, pressedScale = 0.98f)
                                         .glassSpecularHighlight(cornerRadius = 14.dp, glowActive = isPicked, accentColor = accent)
                                         .minimumInteractiveComponentSize()
                                         .clickable(
@@ -2840,20 +2761,23 @@ fun AddTaskSheet(
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
                                     ) {
                                         UserAvatar(
                                             name = person.name,
                                             photoBase64 = person.photoBase64,
-                                            size = 24.dp,
+                                            size = 30.dp,
                                         )
                                         Text(
                                             text = person.name.ifBlank { s.defaultPartnerName },
-                                            style = MaterialTheme.typography.labelMedium,
+                                            style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
                                         )
                                         RoleBadgePill(role = person.role)
                                         if (isPicked) {
@@ -2861,7 +2785,7 @@ fun AddTaskSheet(
                                                 imageVector = Icons.Rounded.Check,
                                                 contentDescription = null,
                                                 tint = accent,
-                                                modifier = Modifier.size(16.dp),
+                                                modifier = Modifier.size(18.dp),
                                             )
                                         }
                                     }
@@ -3274,61 +3198,33 @@ fun SettingsProfileSheet(
     var showTimePickerDialog by remember { mutableStateOf(false) }
 
     if (showTimePickerDialog) {
-        val pickerState = rememberTimePickerState(
-            initialHour = 16,
+        WheelTimePickerDialog(
+            title = s.reminderTimePickerTitle,
+            initialHour24 = 16,
             initialMinute = 0,
-            is24Hour = false,
-        )
-        AlertDialog(
-            onDismissRequest = { showTimePickerDialog = false },
-            title = {
-                Text(
-                    text = s.reminderTimePickerTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-            },
-            text = {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    TimePicker(state = pickerState)
+            confirmLabel = s.reminderConfirmAdd,
+            dismissLabel = s.cancel,
+            confirmTestTag = "reminder_picker_confirm",
+            dismissTestTag = "reminder_picker_cancel",
+            onConfirm = { hour, minute ->
+                val key = ReminderTimeHelper.formatKey(hour, minute)
+                when {
+                    key in selectedTimes -> {
+                        reminderHintError = s.reminderAlreadyAdded
+                    }
+                    selectedTimes.size >= ReminderTimeHelper.MAX_REMINDERS -> {
+                        reminderHintError = s.reminderMaxLimitWarning
+                    }
+                    else -> {
+                        val updated = (selectedTimes + key).sorted()
+                        selectedTimes = updated
+                        reminderHintError = null
+                        onUpdateReminder(reminderEnabled, updated)
+                    }
                 }
+                showTimePickerDialog = false
             },
-            dismissButton = {
-                TextButton(
-                    onClick = { showTimePickerDialog = false },
-                    modifier = Modifier.testTag("reminder_picker_cancel"),
-                ) {
-                    Text(s.cancel)
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val key = ReminderTimeHelper.formatKey(pickerState.hour, pickerState.minute)
-                        when {
-                            key in selectedTimes -> {
-                                reminderHintError = s.reminderAlreadyAdded
-                            }
-                            selectedTimes.size >= ReminderTimeHelper.MAX_REMINDERS -> {
-                                reminderHintError = s.reminderMaxLimitWarning
-                            }
-                            else -> {
-                                val updated = (selectedTimes + key).sorted()
-                                selectedTimes = updated
-                                reminderHintError = null
-                                onUpdateReminder(reminderEnabled, updated)
-                            }
-                        }
-                        showTimePickerDialog = false
-                    },
-                    modifier = Modifier.testTag("reminder_picker_confirm"),
-                ) {
-                    Text(s.reminderConfirmAdd)
-                }
-            },
+            onDismiss = { showTimePickerDialog = false },
         )
     }
 

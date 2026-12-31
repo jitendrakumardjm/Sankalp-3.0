@@ -23,9 +23,14 @@ import java.util.Calendar
 object NotificationHelper {
     const val CHANNEL_PARTNER_ID = "partner_task_alerts"
     const val CHANNEL_REMINDER_ID = "daily_task_reminders"
+    const val CHANNEL_CHAT_ID = "chat_messages"
     const val EXTRA_PENDING_COUNT = "extra_pending_count"
     const val EXTRA_HOUR = "extra_hour"
     const val EXTRA_MINUTE = "extra_minute"
+    const val EXTRA_OPEN_CHAT_LINK_ID = "extra_open_chat_link_id"
+
+    @Volatile
+    var activeOpenChatId: String? = null
 
     private const val PREFS_NAME = "sankalp_reminders"
     private const val KEY_ENABLED = "reminder_enabled"
@@ -53,8 +58,17 @@ object NotificationHelper {
             ).apply {
                 description = context.getString(R.string.notif_channel_reminder_desc)
             }
+            val chatChannel = NotificationChannel(
+                CHANNEL_CHAT_ID,
+                context.getString(R.string.notif_channel_chat_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = context.getString(R.string.notif_channel_chat_desc)
+                enableVibration(true)
+            }
             manager.createNotificationChannel(partnerChannel)
             manager.createNotificationChannel(reminderChannel)
+            manager.createNotificationChannel(chatChannel)
         }
     }
 
@@ -105,6 +119,50 @@ object NotificationHelper {
 
         try {
             NotificationManagerCompat.from(context).notify(taskId.hashCode(), notification)
+        } catch (_: SecurityException) {
+            // Permission revoked mid-flight; ignore safely.
+        }
+    }
+
+    fun showChatMessageNotification(
+        context: Context,
+        chatId: String,
+        linkId: String,
+        messageId: String,
+        senderName: String,
+        messagePreview: String,
+    ) {
+        if (activeOpenChatId == chatId) return
+        if (!hasNotificationPermission(context)) return
+        ensureChannels(context)
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_OPEN_CHAT_LINK_ID, linkId)
+        }
+        val notifId = ("chat_$chatId").hashCode()
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            (messageId.ifBlank { chatId }).hashCode(),
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val cleanSender = senderName.trim().ifBlank { "Partner" }
+        val cleanPreview = messagePreview.trim().ifBlank { "New message" }.take(140)
+        val notification = NotificationCompat.Builder(context, CHANNEL_CHAT_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(cleanSender)
+            .setContentText(cleanPreview)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(cleanPreview))
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(notifId, notification)
         } catch (_: SecurityException) {
             // Permission revoked mid-flight; ignore safely.
         }
@@ -173,48 +231,55 @@ object NotificationHelper {
         times: List<String>,
         pendingCount: Int,
     ) {
-        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        try {
+            val appCtx = context.applicationContext ?: return
+            val alarmManager = appCtx.getSystemService(AlarmManager::class.java) ?: return
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-        val normalizedTimes = times
-            .mapNotNull { ReminderTimeHelper.normalize(it) }
-            .distinct()
-            .sorted()
-            .take(ReminderTimeHelper.MAX_REMINDERS)
+            val normalizedTimes = times
+                .mapNotNull { ReminderTimeHelper.normalize(it) }
+                .distinct()
+                .sorted()
+                .take(ReminderTimeHelper.MAX_REMINDERS)
 
-        // Cancel all previously scheduled request codes before re-registering active slots.
-        val previousCodes = prefs.getStringSet(KEY_SCHEDULED_CODES, emptySet()).orEmpty()
-        previousCodes.forEach { codeStr ->
-            codeStr.toIntOrNull()?.let { code ->
-                cancelAlarmByCode(context, alarmManager, code)
+            // Cancel all previously scheduled request codes before re-registering active slots.
+            val previousCodes = prefs.getStringSet(KEY_SCHEDULED_CODES, emptySet())?.toSet().orEmpty()
+            previousCodes.forEach { codeStr ->
+                codeStr.toIntOrNull()?.let { code ->
+                    cancelAlarmByCode(appCtx, alarmManager, code)
+                }
             }
-        }
-        // Also cancel the legacy single-reminder request code (4201) if present.
-        cancelAlarmByCode(context, alarmManager, 4201)
+            // Also cancel the legacy single-reminder request code (4201) if present.
+            cancelAlarmByCode(appCtx, alarmManager, 4201)
 
-        val newCodes = mutableSetOf<String>()
-        if (enabled && pendingCount > 0 && normalizedTimes.isNotEmpty()) {
-            normalizedTimes.forEach { key ->
-                val (hour, minute) = ReminderTimeHelper.parse(key) ?: return@forEach
-                val reqCode = requestCodeFor(hour, minute)
-                scheduleSingleAlarm(
-                    context = context,
-                    alarmManager = alarmManager,
-                    hour = hour,
-                    minute = minute,
-                    pendingCount = pendingCount,
-                    forceTomorrow = false,
-                )
-                newCodes.add(reqCode.toString())
+            val newCodes = mutableSetOf<String>()
+            if (enabled && pendingCount > 0 && normalizedTimes.isNotEmpty()) {
+                normalizedTimes.forEach { key ->
+                    val (hour, minute) = ReminderTimeHelper.parse(key) ?: return@forEach
+                    val reqCode = requestCodeFor(hour, minute)
+                    if (scheduleSingleAlarm(
+                            context = appCtx,
+                            alarmManager = alarmManager,
+                            hour = hour,
+                            minute = minute,
+                            pendingCount = pendingCount,
+                            forceTomorrow = false,
+                        )
+                    ) {
+                        newCodes.add(reqCode.toString())
+                    }
+                }
             }
-        }
 
-        prefs.edit()
-            .putBoolean(KEY_ENABLED, enabled)
-            .putStringSet(KEY_TIMES, normalizedTimes.toSet())
-            .putInt(KEY_PENDING_COUNT, pendingCount)
-            .putStringSet(KEY_SCHEDULED_CODES, newCodes)
-            .apply()
+            prefs.edit()
+                .putBoolean(KEY_ENABLED, enabled)
+                .putStringSet(KEY_TIMES, normalizedTimes.toSet())
+                .putInt(KEY_PENDING_COUNT, pendingCount)
+                .putStringSet(KEY_SCHEDULED_CODES, newCodes.toSet())
+                .apply()
+        } catch (_: Throwable) {
+            // Safe no-op on restricted/OEM AlarmManager implementations.
+        }
     }
 
     internal fun rescheduleSingleSlotForNextDay(
@@ -222,23 +287,28 @@ object NotificationHelper {
         hour: Int,
         minute: Int,
     ) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val enabled = prefs.getBoolean(KEY_ENABLED, false)
-        val pendingCount = prefs.getInt(KEY_PENDING_COUNT, 0)
-        val activeTimes = prefs.getStringSet(KEY_TIMES, emptySet()).orEmpty()
-        val key = ReminderTimeHelper.formatKey(hour, minute)
+        try {
+            val appCtx = context.applicationContext ?: return
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val enabled = prefs.getBoolean(KEY_ENABLED, false)
+            val pendingCount = prefs.getInt(KEY_PENDING_COUNT, 0)
+            val activeTimes = prefs.getStringSet(KEY_TIMES, emptySet())?.toSet().orEmpty()
+            val key = ReminderTimeHelper.formatKey(hour, minute)
 
-        if (!enabled || pendingCount <= 0 || key !in activeTimes) return
+            if (!enabled || pendingCount <= 0 || key !in activeTimes) return
 
-        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
-        scheduleSingleAlarm(
-            context = context,
-            alarmManager = alarmManager,
-            hour = hour,
-            minute = minute,
-            pendingCount = pendingCount,
-            forceTomorrow = true,
-        )
+            val alarmManager = appCtx.getSystemService(AlarmManager::class.java) ?: return
+            scheduleSingleAlarm(
+                context = appCtx,
+                alarmManager = alarmManager,
+                hour = hour,
+                minute = minute,
+                pendingCount = pendingCount,
+                forceTomorrow = true,
+            )
+        } catch (_: Throwable) {
+            // Safe no-op.
+        }
     }
 
     private fun requestCodeFor(hour: Int, minute: Int): Int =
@@ -251,35 +321,40 @@ object NotificationHelper {
         minute: Int,
         pendingCount: Int,
         forceTomorrow: Boolean,
-    ) {
-        val reqCode = requestCodeFor(hour, minute)
-        val intent = Intent(context, ReminderReceiver::class.java).apply {
-            putExtra(EXTRA_PENDING_COUNT, pendingCount)
-            putExtra(EXTRA_HOUR, hour)
-            putExtra(EXTRA_MINUTE, minute)
-        }
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            reqCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val trigger = Calendar.getInstance(com.example.data.DateKeys.IST_TIME_ZONE).apply {
-            set(Calendar.HOUR_OF_DAY, hour.coerceIn(0, 23))
-            set(Calendar.MINUTE, minute.coerceIn(0, 59))
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            if (forceTomorrow || timeInMillis <= System.currentTimeMillis()) {
-                add(Calendar.DAY_OF_YEAR, 1)
+    ): Boolean {
+        return try {
+            val reqCode = requestCodeFor(hour, minute)
+            val intent = Intent(context, ReminderReceiver::class.java).apply {
+                putExtra(EXTRA_PENDING_COUNT, pendingCount)
+                putExtra(EXTRA_HOUR, hour)
+                putExtra(EXTRA_MINUTE, minute)
             }
-        }
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                reqCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            ) ?: return false
 
-        alarmManager.setAndAllowWhileIdle(
-            AlarmManager.RTC_WAKEUP,
-            trigger.timeInMillis,
-            pendingIntent,
-        )
+            val trigger = Calendar.getInstance(com.example.data.DateKeys.IST_TIME_ZONE).apply {
+                set(Calendar.HOUR_OF_DAY, hour.coerceIn(0, 23))
+                set(Calendar.MINUTE, minute.coerceIn(0, 59))
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                if (forceTomorrow || timeInMillis <= System.currentTimeMillis()) {
+                    add(Calendar.DAY_OF_YEAR, 1)
+                }
+            }
+
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                trigger.timeInMillis,
+                pendingIntent,
+            )
+            true
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun cancelAlarmByCode(
@@ -287,16 +362,20 @@ object NotificationHelper {
         alarmManager: AlarmManager,
         requestCode: Int,
     ) {
-        val intent = Intent(context, ReminderReceiver::class.java)
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
-        )
-        if (pendingIntent != null) {
-            alarmManager.cancel(pendingIntent)
-            pendingIntent.cancel()
+        try {
+            val intent = Intent(context, ReminderReceiver::class.java)
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+            )
+            if (pendingIntent != null) {
+                alarmManager.cancel(pendingIntent)
+                pendingIntent.cancel()
+            }
+        } catch (_: Throwable) {
+            // Safe no-op.
         }
     }
 

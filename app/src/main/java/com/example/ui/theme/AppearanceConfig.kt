@@ -24,6 +24,7 @@ private const val KEY_POSTER_PRESET = "poster_preset"
 private const val KEY_POSTER_DIM = "poster_dim_opacity"
 private const val KEY_TEXT_COLOR = "text_color_preset"
 private const val KEY_PER_TAB_PASTEL = "per_tab_pastel_enabled"
+private const val KEY_GLOBAL_GLASS_THEME = "global_glass_theme_id"
 private const val KEY_CUSTOM_POSTER_VERSION = "custom_poster_version"
 private const val CUSTOM_POSTER_FILENAME = "custom_poster.jpg"
 
@@ -134,6 +135,7 @@ data class AppearanceSettings(
     val posterPreset: PosterPreset = PosterPreset.NONE,
     val posterDimOpacity: Float = 0.25f,
     val customPosterVersion: Long = 0L,
+    val globalGlassThemeId: String? = null,
 ) {
     val hasActivePoster: Boolean
         get() = posterPreset != PosterPreset.NONE
@@ -181,8 +183,116 @@ data class TabThemeOverride(
         get() = themePreset != TabThemePreset.DEFAULT || textColor != TextColorPreset.AUTO
 }
 
+data class ScopeThemeConfig(
+    val scopeThemes: Map<String, String> = emptyMap(),
+    val applyToSubTabs: Map<String, Boolean> = mapOf(
+        ThemeScopeKey.TAB_TASKS.raw to true,
+        ThemeScopeKey.TAB_PROGRESS.raw to true,
+        ThemeScopeKey.TAB_CIRCLE.raw to true,
+    ),
+) {
+    fun shouldApplyToSubTabs(mainTab: ThemeScopeKey): Boolean =
+        applyToSubTabs[mainTab.raw] ?: true
+
+    fun resolveGlassThemeId(
+        activeScope: ThemeScopeKey,
+        globalGlassThemeId: String?,
+    ): String? {
+        scopeThemes[activeScope.raw]?.takeIf { it.isNotBlank() }?.let { return it }
+        val parent = activeScope.parentMainTab
+        if (parent != null && shouldApplyToSubTabs(parent)) {
+            scopeThemes[parent.raw]?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        return globalGlassThemeId?.takeIf { it.isNotBlank() }
+    }
+
+    fun hasOverride(scope: ThemeScopeKey): Boolean =
+        !scopeThemes[scope.raw].isNullOrBlank()
+
+    fun withScopeTheme(scope: ThemeScopeKey, presetId: String?): ScopeThemeConfig {
+        val next = scopeThemes.toMutableMap()
+        if (presetId.isNullOrBlank()) {
+            next.remove(scope.raw)
+        } else {
+            next[scope.raw] = presetId
+        }
+        return copy(scopeThemes = next)
+    }
+
+    fun withApplyToSubTabs(mainTab: ThemeScopeKey, enabled: Boolean): ScopeThemeConfig {
+        val nextFlags = applyToSubTabs.toMutableMap()
+        nextFlags[mainTab.raw] = enabled
+        val nextThemes = scopeThemes.toMutableMap()
+        if (enabled) {
+            // Optionally clear individual sub-tab overrides when user switches apply-to-sub-tabs back on?
+            // Keep explicit sub-tab overrides intact only if desired; clearing makes the toggle feel immediate.
+            mainTab.subTabs().forEach { sub -> nextThemes.remove(sub.raw) }
+        }
+        return copy(scopeThemes = nextThemes, applyToSubTabs = nextFlags)
+    }
+
+    fun toJson(): String {
+        return try {
+            val root = org.json.JSONObject()
+            val themesObj = org.json.JSONObject()
+            scopeThemes.forEach { (k, v) ->
+                if (ThemeScopeKey.fromRaw(k) != null && v.isNotBlank() && v.length <= 48) {
+                    themesObj.put(k, v)
+                }
+            }
+            val flagsObj = org.json.JSONObject()
+            ThemeScopeKey.mainTabs.forEach { tab ->
+                flagsObj.put(tab.raw, shouldApplyToSubTabs(tab))
+            }
+            root.put("t", themesObj)
+            root.put("s", flagsObj)
+            root.toString().take(3950)
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    companion object {
+        fun fromJson(raw: String?): ScopeThemeConfig {
+            if (raw.isNullOrBlank()) return ScopeThemeConfig()
+            return try {
+                val root = org.json.JSONObject(raw)
+                val themes = mutableMapOf<String, String>()
+                val themesObj = root.optJSONObject("t")
+                if (themesObj != null) {
+                    val keys = themesObj.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val value = themesObj.optString(key, "").trim()
+                        if (ThemeScopeKey.fromRaw(key) != null && value.isNotEmpty() && GlassThemeLibrary.byId(value) != null) {
+                            themes[key] = value
+                        }
+                    }
+                }
+                val flags = mutableMapOf(
+                    ThemeScopeKey.TAB_TASKS.raw to true,
+                    ThemeScopeKey.TAB_PROGRESS.raw to true,
+                    ThemeScopeKey.TAB_CIRCLE.raw to true,
+                )
+                val flagsObj = root.optJSONObject("s")
+                if (flagsObj != null) {
+                    ThemeScopeKey.mainTabs.forEach { tab ->
+                        if (flagsObj.has(tab.raw)) {
+                            flags[tab.raw] = flagsObj.optBoolean(tab.raw, true)
+                        }
+                    }
+                }
+                ScopeThemeConfig(scopeThemes = themes, applyToSubTabs = flags)
+            } catch (_: Throwable) {
+                ScopeThemeConfig()
+            }
+        }
+    }
+}
+
 object TabThemePreferences {
     private const val TAB_PREFS_NAME = "sankalp_tab_themes_prefs"
+    private const val KEY_SCOPE_CONFIG_JSON = "scope_theme_config_json"
 
     fun loadAll(context: Context): Map<String, TabThemeOverride> {
         return try {
@@ -226,6 +336,39 @@ object TabThemePreferences {
             Log.w(TAG, "Failed resetting per-tab theme pref for ${kind.name}", t)
         }
     }
+
+    fun loadScopeConfig(context: Context): ScopeThemeConfig {
+        return try {
+            val raw = context.getSharedPreferences(TAB_PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_SCOPE_CONFIG_JSON, null)
+            ScopeThemeConfig.fromJson(raw)
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed loading scope theme config", t)
+            ScopeThemeConfig()
+        }
+    }
+
+    fun saveScopeConfig(context: Context, config: ScopeThemeConfig) {
+        try {
+            context.getSharedPreferences(TAB_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_SCOPE_CONFIG_JSON, config.toJson())
+                .apply()
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed saving scope theme config", t)
+        }
+    }
+
+    fun resetAll(context: Context) {
+        try {
+            context.getSharedPreferences(TAB_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .apply()
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed resetting all tab theme prefs", t)
+        }
+    }
 }
 
 object AppearancePreferences {
@@ -247,6 +390,7 @@ object AppearancePreferences {
                 posterPreset = resolvedPoster,
                 posterDimOpacity = prefs.getFloat(KEY_POSTER_DIM, 0.25f).coerceIn(0f, 0.75f),
                 customPosterVersion = prefs.getLong(KEY_CUSTOM_POSTER_VERSION, 0L),
+                globalGlassThemeId = prefs.getString(KEY_GLOBAL_GLASS_THEME, null)?.takeIf { it.isNotBlank() },
             )
         } catch (t: Throwable) {
             Log.w(TAG, "Failed loading appearance prefs", t)
@@ -266,6 +410,7 @@ object AppearancePreferences {
                 .putString(KEY_POSTER_PRESET, settings.posterPreset.raw)
                 .putFloat(KEY_POSTER_DIM, settings.posterDimOpacity.coerceIn(0f, 0.75f))
                 .putLong(KEY_CUSTOM_POSTER_VERSION, settings.customPosterVersion)
+                .putString(KEY_GLOBAL_GLASS_THEME, settings.globalGlassThemeId)
                 .apply()
         } catch (t: Throwable) {
             Log.w(TAG, "Failed saving appearance prefs", t)

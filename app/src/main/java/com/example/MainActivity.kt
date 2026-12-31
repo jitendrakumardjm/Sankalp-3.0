@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
@@ -12,9 +13,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -23,23 +31,23 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Group
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -98,6 +106,7 @@ import com.example.auth.safeCreateCredentialManager
 import com.example.auth.signOutUser
 import com.example.data.AppUpdateInfo
 import com.example.data.AppUpdateRepository
+import com.example.data.ChatMessageType
 import com.example.data.ChatRepository
 import com.example.data.DateKeys
 import com.example.data.DayFilter
@@ -106,6 +115,7 @@ import com.example.data.GuestModePreferences
 import com.example.data.LocalGuestRepository
 import com.example.data.PartnerLink
 import com.example.data.RoleRequestStatus
+import com.example.data.StoryRepository
 import com.example.data.TaskCategory
 import com.example.data.TaskDataSource
 import com.example.data.TaskInvite
@@ -123,37 +133,42 @@ import com.example.i18n.appStrings
 import com.example.i18n.localizedLabel
 import com.example.i18n.stringsFor
 import com.example.notifications.NotificationHelper
+import com.example.notifications.TaskAlarmScheduler
 import com.example.ui.AcceptTaskCategoryDialog
 import com.example.ui.AddTaskSheet
-import com.example.ui.AiSummaryScreen
 import com.example.ui.AppUpdateOverlay
 import com.example.ui.AuthScreen
 import com.example.ui.CategoryScreen
 import com.example.ui.CelebrationEvent
 import com.example.ui.CompleteProfileScreen
 import com.example.ui.ConfettiCelebrationOverlay
-import com.example.ui.HistoryAnalysisScreen
 import com.example.ui.MissedReasonDialog
+import com.example.ui.ExactAlarmPermissionDialog
 import com.example.ui.NotificationCenterScreen
 import com.example.ui.NotificationReadStore
 import com.example.ui.PartnerChatScreen
 import com.example.ui.PartnerDetailScreen
 import com.example.ui.PartnerScreen
+import com.example.ui.PartnerTopTab
 import com.example.ui.ProfileSettingsScreen
+import com.example.ui.ProgressScreen
+import com.example.ui.ProgressSubTab
 import com.example.ui.SankalpSplashOverlay
-import com.example.ui.TabThemePickerSheet
 import com.example.ui.TasksScreen
 import com.example.ui.UserAvatar
 import com.example.ui.theme.AppearancePreferences
 import com.example.ui.theme.AppearanceSettings
 import com.example.ui.theme.BackdropPosterLayer
 import com.example.ui.theme.DarkModePreference
+import com.example.ui.theme.GlassThemeLibrary
 import com.example.ui.theme.SankalpTheme
+import com.example.ui.theme.ScopeThemeConfig
 import com.example.ui.theme.TabAccentKind
 import com.example.ui.theme.TabPastelTheme
 import com.example.ui.theme.TabThemeOverride
 import com.example.ui.theme.TabThemePreferences
 import com.example.ui.theme.ThemePalette
+import com.example.ui.theme.ThemeScopeKey
 import com.example.ui.theme.floatingPressScale
 import com.example.ui.theme.glassSpecularHighlight
 import com.example.ui.theme.glassStyle
@@ -169,30 +184,25 @@ enum class AppTab(
     val testTag: String,
 ) {
     TASKS(Icons.Rounded.TaskAlt, Icons.Outlined.TaskAlt, "tab_tasks"),
-    STUDY(Icons.Rounded.MenuBook, Icons.Outlined.MenuBook, "tab_study"),
-    WORKOUT(Icons.Rounded.FitnessCenter, Icons.Outlined.FitnessCenter, "tab_workout"),
+    PROGRESS(Icons.Rounded.BarChart, Icons.Outlined.BarChart, "tab_progress"),
     PARTNER(Icons.Rounded.Group, Icons.Outlined.Group, "tab_partner");
 
-    fun toAccentKind(): TabAccentKind = when (this) {
-        TASKS -> TabAccentKind.GENERAL
-        STUDY -> TabAccentKind.STUDY
-        WORKOUT -> TabAccentKind.WORKOUT
-        PARTNER -> TabAccentKind.PARTNER
-    }
-
     fun label(s: AppStrings): String = when (this) {
-        TASKS -> s.navTasks
-        STUDY -> s.navStudy
-        WORKOUT -> s.navWorkout
+        TASKS -> s.navTasksMain
+        PROGRESS -> s.navMyProgress
         PARTNER -> s.navPartner
     }
 }
 
 class MainActivity : ComponentActivity() {
+    private val pendingOpenChatLinkIdState = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Must configure App Check with launch intent before Compose UI, ViewModels, or Firebase calls.
         configureAppCheck(this, intent)
+        NotificationHelper.ensureChannels(this)
+        pendingOpenChatLinkIdState.value = intent?.getStringExtra(NotificationHelper.EXTRA_OPEN_CHAT_LINK_ID)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
@@ -271,6 +281,8 @@ class MainActivity : ComponentActivity() {
                                     appearance = appearance,
                                     onAppearanceChange = onUpdateAppearance,
                                     onLanguageSynced = { lang -> currentLang = lang },
+                                    pendingOpenChatLinkId = pendingOpenChatLinkIdState.value,
+                                    onConsumeOpenChatLinkId = { pendingOpenChatLinkIdState.value = null },
                                 )
                             }
                         }
@@ -298,6 +310,14 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val linkId = intent.getStringExtra(NotificationHelper.EXTRA_OPEN_CHAT_LINK_ID)
+        if (!linkId.isNullOrBlank()) {
+            pendingOpenChatLinkIdState.value = linkId
+        }
+    }
 }
 
 @Composable
@@ -305,6 +325,8 @@ private fun SankalpRoot(
     appearance: AppearanceSettings,
     onAppearanceChange: (AppearanceSettings) -> Unit,
     onLanguageSynced: (AppLanguage) -> Unit = {},
+    pendingOpenChatLinkId: String? = null,
+    onConsumeOpenChatLinkId: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -413,6 +435,8 @@ private fun SankalpRoot(
                         credentialManager = credentialManager,
                         onGoogleSignInSuccess = onCloudSignInSuccess,
                         onExitGuestMode = {},
+                        pendingOpenChatLinkId = pendingOpenChatLinkId,
+                        onConsumeOpenChatLinkId = onConsumeOpenChatLinkId,
                     )
                 }
             }
@@ -466,6 +490,8 @@ private fun SankalpMainShell(
     credentialManager: CredentialManager?,
     onGoogleSignInSuccess: () -> Unit,
     onExitGuestMode: () -> Unit,
+    pendingOpenChatLinkId: String? = null,
+    onConsumeOpenChatLinkId: () -> Unit = {},
 ) {
     val s = appStrings()
     val context = LocalContext.current
@@ -555,12 +581,11 @@ private fun SankalpMainShell(
     val partnerBadgeCount = pendingApprovalsCount + incomingPendingRoleRequests.size
 
     var currentTab by rememberSaveable { mutableStateOf(AppTab.TASKS) }
+    var selectedTaskCategory by rememberSaveable { mutableStateOf(TaskCategory.GENERAL) }
     var showAddSheet by remember { mutableStateOf(false) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<TaskItem?>(null) }
     var showProfileSettings by rememberSaveable { mutableStateOf(false) }
-    var showHistoryScreen by rememberSaveable { mutableStateOf(false) }
-    var showAiSummaryScreen by rememberSaveable { mutableStateOf(false) }
     var activePartnerDetailLinkId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeChatLink by remember { mutableStateOf<PartnerLink?>(null) }
     var pendingMissedTask by remember { mutableStateOf<TaskItem?>(null) }
@@ -582,16 +607,83 @@ private fun SankalpMainShell(
     val chatRepository = remember(appContext, isOfflineGuest) {
         if (isOfflineGuest) null else ChatRepository.createSafe(appContext)
     }
+    val storyRepository = remember(appContext, isOfflineGuest) {
+        if (isOfflineGuest) null else StoryRepository.createSafe(appContext)
+    }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // Open Private Partner Chat when user taps an incoming chat message notification.
+    LaunchedEffect(pendingOpenChatLinkId, allPartnerLinks, chatRepository) {
+        val targetLinkId = pendingOpenChatLinkId ?: return@LaunchedEffect
+        if (isOfflineGuest || chatRepository == null || allPartnerLinks.isEmpty()) return@LaunchedEffect
+        val matched = allPartnerLinks.firstOrNull { it.id == targetLinkId && it.parsedRole.canChat }
+        if (matched != null) {
+            showProfileSettings = false
+            showNotificationsSheet = false
+            activePartnerDetailLinkId = null
+            currentTab = AppTab.PARTNER
+            activeChatLink = matched
+            onConsumeOpenChatLinkId()
+        }
+    }
+
+    // Listen for new incoming partner chat messages and raise a local Android notification
+    // when the user is not currently viewing that exact chat screen.
+    val chatEligibleLinks = remember(allPartnerLinks, userId) {
+        allPartnerLinks.filter { link ->
+            link.parsedRole.canChat && !link.partnerUidFor(userId).isNullOrBlank()
+        }
+    }
+    val knownChatMessageIds = remember(userId) { mutableMapOf<String, Set<String>>() }
+    val seededChatIds = remember(userId) { mutableSetOf<String>() }
+    LaunchedEffect(userId, chatEligibleLinks, chatRepository, isOfflineGuest) {
+        if (isOfflineGuest || chatRepository == null || chatEligibleLinks.isEmpty()) return@LaunchedEffect
+        chatEligibleLinks.forEach { link ->
+            val partnerUid = link.partnerUidFor(userId).orEmpty()
+            val chatId = DateKeys.pairDocId(userId, partnerUid)
+            launch {
+                chatRepository.observeMessages(chatId).collect { list ->
+                    val currentIds = list.map { it.id }.filter { it.isNotBlank() }.toSet()
+                    if (!seededChatIds.contains(chatId)) {
+                        seededChatIds.add(chatId)
+                        knownChatMessageIds[chatId] = currentIds
+                        return@collect
+                    }
+                    val prevIds = knownChatMessageIds[chatId].orEmpty()
+                    val newlyArrived = list.filter { msg ->
+                        msg.id.isNotBlank() &&
+                            msg.id !in prevIds &&
+                            msg.senderId != userId &&
+                            !msg.isDeleted &&
+                            msg.parsedType == ChatMessageType.TEXT
+                    }
+                    knownChatMessageIds[chatId] = prevIds + currentIds
+                    if (NotificationHelper.activeOpenChatId != chatId) {
+                        val latest = newlyArrived.lastOrNull()
+                        if (latest != null) {
+                            val senderDisplay = latest.senderName
+                                .ifBlank { link.partnerNameFor(userId).orEmpty() }
+                                .ifBlank { s.defaultPartnerName }
+                            NotificationHelper.showChatMessageNotification(
+                                context = appContext,
+                                chatId = chatId,
+                                linkId = link.id,
+                                messageId = latest.id,
+                                senderName = senderDisplay,
+                                messagePreview = latest.text,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     val navigateAfterTaskAccepted: (TaskCategory, String) -> Unit = { category, effectiveDateKey ->
         val tabLabel = category.localizedLabel(s)
         Toast.makeText(context, s.taskAddedToTabToast(tabLabel), Toast.LENGTH_SHORT).show()
-        currentTab = when (category) {
-            TaskCategory.GENERAL -> AppTab.TASKS
-            TaskCategory.STUDY -> AppTab.STUDY
-            TaskCategory.WORKOUT -> AppTab.WORKOUT
-        }
+        currentTab = AppTab.TASKS
+        selectedTaskCategory = category
         when (effectiveDateKey) {
             DateKeys.keyForOffset(0) -> vm.selectDay(DayFilter.TODAY)
             DateKeys.keyForOffset(1) -> vm.selectDay(DayFilter.TOMORROW)
@@ -603,69 +695,92 @@ private fun SankalpMainShell(
     var celebrationEvent by remember { mutableStateOf<CelebrationEvent?>(null) }
 
     val handleTaskStatusChange: (String, TaskStatus) -> Unit = { taskId, status ->
-        val allTasks = (tasksState as? DataUiState.Success)?.data.orEmpty()
-        val target = allTasks.firstOrNull { it.id == taskId }
-        when {
-            status == TaskStatus.PENDING && target?.parsedStatus == TaskStatus.PENDING_APPROVAL -> {
-                pendingAcceptApprovalTask = target
-            }
-            status == TaskStatus.MISSED -> {
-                if (target != null) {
-                    pendingMissedTask = target
-                } else {
-                    vm.updateTaskStatus(taskId, TaskStatus.MISSED, null)
-                }
-            }
-            status == TaskStatus.COMPLETED -> {
-                val alreadyDone = target?.parsedStatus == TaskStatus.COMPLETED
-                if (!alreadyDone) {
-                    val relevantDateKey = target?.dateKey ?: DateKeys.keyForOffset(selectedDay.offsetDays)
-                    val scopeCategory = when (currentTab) {
-                        AppTab.STUDY -> TaskCategory.STUDY
-                        AppTab.WORKOUT -> TaskCategory.WORKOUT
-                        else -> null
+        try {
+            if (taskId.isNotBlank()) {
+                val allTasks = (tasksState as? DataUiState.Success)?.data.orEmpty()
+                val target = allTasks.firstOrNull { it.id == taskId }
+                when {
+                    status == TaskStatus.PENDING && target?.parsedStatus == TaskStatus.PENDING_APPROVAL -> {
+                        pendingAcceptApprovalTask = target
                     }
-                    val scopeTasks = allTasks.filter {
-                        it.ownerUid == userId &&
-                            it.dateKey == relevantDateKey &&
-                            it.parsedStatus != TaskStatus.PENDING_APPROVAL &&
-                            it.parsedStatus != TaskStatus.REJECTED &&
-                            (scopeCategory == null || it.parsedCategory == scopeCategory)
-                    }
-                    val willCompleteAll = scopeTasks.isNotEmpty() && scopeTasks.all {
-                        it.id == taskId || it.parsedStatus == TaskStatus.COMPLETED
-                    }
-                    val message = if (willCompleteAll) {
-                        if (scopeCategory != null) {
-                            s.celebrationAllDoneTab(scopeCategory.localizedLabel(s))
+                    status == TaskStatus.MISSED -> {
+                        if (target != null) {
+                            pendingMissedTask = target
                         } else {
-                            s.celebrationAllDoneToday
+                            vm.updateTaskStatus(taskId, TaskStatus.MISSED, null)
                         }
-                    } else {
-                        val msgs = s.celebrationTaskMessages
-                        msgs[(taskId.hashCode().and(0x7fffffff) + (System.nanoTime().toInt().and(0x7fffffff))) % msgs.size]
                     }
-                    celebrationEvent = CelebrationEvent(
-                        id = System.nanoTime(),
-                        isAllComplete = willCompleteAll,
-                        message = message,
-                    )
+                    status == TaskStatus.COMPLETED -> {
+                        val alreadyDone = target?.parsedStatus == TaskStatus.COMPLETED
+                        if (!alreadyDone) {
+                            try {
+                                val relevantDateKey = target?.dateKey?.takeIf { it.isNotBlank() }
+                                    ?: DateKeys.keyForOffset(selectedDay.offsetDays)
+                                val scopeCategory = if (currentTab == AppTab.TASKS) {
+                                    selectedTaskCategory
+                                } else {
+                                    null
+                                }
+                                val scopeTasks = allTasks.filter {
+                                    it.ownerUid == userId &&
+                                        it.dateKey == relevantDateKey &&
+                                        it.parsedStatus != TaskStatus.PENDING_APPROVAL &&
+                                        it.parsedStatus != TaskStatus.REJECTED &&
+                                        (scopeCategory == null || it.parsedCategory == scopeCategory)
+                                }
+                                val willCompleteAll = scopeTasks.isNotEmpty() && scopeTasks.all {
+                                    it.id == taskId || it.parsedStatus == TaskStatus.COMPLETED
+                                }
+                                val message = if (willCompleteAll) {
+                                    if (scopeCategory != null) {
+                                        s.celebrationAllDoneTab(scopeCategory.localizedLabel(s))
+                                    } else {
+                                        s.celebrationAllDoneToday
+                                    }
+                                } else {
+                                    val msgs = s.celebrationTaskMessages
+                                    if (msgs.isNotEmpty()) {
+                                        val seed = (taskId.hashCode() xor System.currentTimeMillis().toInt())
+                                        val safeIdx = Math.floorMod(seed, msgs.size)
+                                        msgs[safeIdx]
+                                    } else {
+                                        s.snackTaskCompleted
+                                    }
+                                }
+                                celebrationEvent = CelebrationEvent(
+                                    id = System.currentTimeMillis(),
+                                    isAllComplete = willCompleteAll,
+                                    message = message,
+                                )
+                            } catch (_: Throwable) {
+                                // Never block or crash task completion if celebration fails.
+                            }
+                        }
+                        vm.updateTaskStatus(
+                            taskId = taskId,
+                            newStatus = TaskStatus.COMPLETED,
+                            missedReason = null,
+                            suppressCompletedSnackbar = !alreadyDone,
+                        )
+                    }
+                    else -> vm.updateTaskStatus(taskId, status, null)
                 }
-                vm.updateTaskStatus(
-                    taskId = taskId,
-                    newStatus = TaskStatus.COMPLETED,
-                    missedReason = null,
-                    suppressCompletedSnackbar = !alreadyDone,
-                )
             }
-            else -> vm.updateTaskStatus(taskId, status, null)
+        } catch (err: Throwable) {
+            scope.launch {
+                try {
+                    snackbarHostState.showSnackbar(
+                        err.localizedMessage ?: "Could not update task status."
+                    )
+                } catch (_: Throwable) {
+                    // Safe no-op
+                }
+            }
         }
     }
 
     BackHandler(
         enabled = !showNotificationsSheet &&
-            !showHistoryScreen &&
-            !showAiSummaryScreen &&
             !showProfileSettings &&
             activeChatLink == null &&
             activePartnerDetailLink == null &&
@@ -674,17 +789,51 @@ private fun SankalpMainShell(
         currentTab = AppTab.TASKS
     }
 
+    var showUpfrontExactAlarmDialog by remember { mutableStateOf(false) }
+
+    val proceedToExactAlarmCheck: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            !TaskAlarmScheduler.canScheduleExactAlarms(context)
+        ) {
+            showUpfrontExactAlarmDialog = true
+        } else {
+            TaskAlarmScheduler.markUpfrontPermissionFlowCompleted(appContext)
+        }
+    }
+
     val notifLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-        onResult = {},
+        onResult = {
+            // Immediately continue to the Exact Alarm check after the system notification step.
+            proceedToExactAlarmCheck()
+        },
     )
 
     LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            !NotificationHelper.hasNotificationPermission(context)
-        ) {
-            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        val alreadyPrompted = TaskAlarmScheduler.hasCompletedUpfrontPermissionFlow(appContext)
+        if (!alreadyPrompted) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !NotificationHelper.hasNotificationPermission(context)
+            ) {
+                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                proceedToExactAlarmCheck()
+            }
         }
+    }
+
+    if (showUpfrontExactAlarmDialog) {
+        ExactAlarmPermissionDialog(
+            onAllow = {
+                TaskAlarmScheduler.markUpfrontPermissionFlowCompleted(appContext)
+                showUpfrontExactAlarmDialog = false
+                TaskAlarmScheduler.openExactAlarmSettings(context)
+            },
+            onNotNow = {
+                TaskAlarmScheduler.markUpfrontPermissionFlowCompleted(appContext)
+                showUpfrontExactAlarmDialog = false
+            },
+        )
     }
 
     LaunchedEffect(snackbarMessage, snackbarIsError) {
@@ -696,22 +845,60 @@ private fun SankalpMainShell(
         vm.clearSnackbar()
     }
 
+    // Local + Firestore-synced per-tab / per-sub-tab theme scope config
+    var scopeThemeConfig by remember(appContext) {
+        mutableStateOf(TabThemePreferences.loadScopeConfig(appContext))
+    }
+    var activeProgressSubTab by rememberSaveable { mutableStateOf(ProgressSubTab.TODAY) }
+    var activePartnerTopTab by rememberSaveable { mutableStateOf(PartnerTopTab.CIRCLE) }
+
+    val handleScopeThemeConfigChange: (ScopeThemeConfig) -> Unit = { updated ->
+        scopeThemeConfig = updated
+        TabThemePreferences.saveScopeConfig(appContext, updated)
+        if (!vm.isOfflineGuest) {
+            vm.updateThemePreferences(
+                themePreset = appearance.palette.raw,
+                darkModePref = appearance.darkMode.raw,
+                frostedGlassEnabled = appearance.frostedGlassEnabled,
+                glassThemeId = appearance.globalGlassThemeId ?: "",
+                tabThemesJson = updated.toJson(),
+            )
+        }
+    }
+
     // Pull synced theme preferences from Firestore when a cloud profile loads.
     val loadedProfile = (profileState as? DataUiState.Success)?.data
     var syncedThemeOnce by remember(userId) { mutableStateOf(false) }
-    LaunchedEffect(loadedProfile?.userId, loadedProfile?.themePreset, loadedProfile?.darkModePref, loadedProfile?.frostedGlassEnabled) {
+    LaunchedEffect(
+        loadedProfile?.userId,
+        loadedProfile?.themePreset,
+        loadedProfile?.darkModePref,
+        loadedProfile?.frostedGlassEnabled,
+        loadedProfile?.glassThemeId,
+        loadedProfile?.tabThemesJson,
+    ) {
         if (!vm.isOfflineGuest && loadedProfile != null && !syncedThemeOnce) {
             syncedThemeOnce = true
             val remotePalette = loadedProfile.themePreset?.let { ThemePalette.fromRaw(it) }
             val remoteDark = loadedProfile.darkModePref?.let { DarkModePreference.fromRaw(it) }
-            if (remotePalette != null || remoteDark != null) {
+            val remoteGlassId = loadedProfile.glassThemeId?.takeIf { it.isNotBlank() && GlassThemeLibrary.byId(it) != null }
+            if (remotePalette != null || remoteDark != null || remoteGlassId != null) {
                 onAppearanceChange(
                     appearance.copy(
                         palette = remotePalette ?: appearance.palette,
                         darkMode = remoteDark ?: appearance.darkMode,
                         frostedGlassEnabled = loadedProfile.frostedGlassEnabled,
+                        globalGlassThemeId = remoteGlassId ?: appearance.globalGlassThemeId,
                     )
                 )
+            }
+            val remoteScopeJson = loadedProfile.tabThemesJson
+            if (!remoteScopeJson.isNullOrBlank()) {
+                val parsed = ScopeThemeConfig.fromJson(remoteScopeJson)
+                if (parsed.scopeThemes.isNotEmpty() || scopeThemeConfig.scopeThemes.isEmpty()) {
+                    scopeThemeConfig = parsed
+                    TabThemePreferences.saveScopeConfig(appContext, parsed)
+                }
             }
         }
     }
@@ -723,18 +910,25 @@ private fun SankalpMainShell(
                 themePreset = updated.palette.raw,
                 darkModePref = updated.darkMode.raw,
                 frostedGlassEnabled = updated.frostedGlassEnabled,
+                glassThemeId = updated.globalGlassThemeId ?: "",
+                tabThemesJson = scopeThemeConfig.toJson(),
             )
         }
     }
 
     val handleResetTheme: () -> Unit = {
         val reset = AppearanceSettings()
+        val emptyScopes = ScopeThemeConfig()
         onAppearanceChange(reset)
+        scopeThemeConfig = emptyScopes
+        TabThemePreferences.resetAll(appContext)
         if (!vm.isOfflineGuest) {
             vm.updateThemePreferences(
                 themePreset = reset.palette.raw,
                 darkModePref = reset.darkMode.raw,
                 frostedGlassEnabled = reset.frostedGlassEnabled,
+                glassThemeId = "",
+                tabThemesJson = "",
             )
         }
         scope.launch {
@@ -762,10 +956,10 @@ private fun SankalpMainShell(
         return
     }
 
-    val defaultCategoryForTab = when (currentTab) {
-        AppTab.WORKOUT -> TaskCategory.WORKOUT
-        AppTab.STUDY -> TaskCategory.STUDY
-        else -> TaskCategory.GENERAL
+    val defaultCategoryForTab = if (currentTab == AppTab.TASKS) {
+        selectedTaskCategory
+    } else {
+        TaskCategory.GENERAL
     }
 
     pendingAcceptInvite?.let { invite ->
@@ -902,33 +1096,6 @@ private fun SankalpMainShell(
         )
     }
 
-    if (showHistoryScreen) {
-        HistoryAnalysisScreen(
-            metrics = metrics,
-            onBack = { showHistoryScreen = false },
-        )
-        return
-    }
-
-    if (showAiSummaryScreen) {
-        AiSummaryScreen(
-            metrics = metrics,
-            aiInsightState = aiInsightState,
-            aiActionState = aiActionState,
-            isOfflineGuest = vm.isOfflineGuest,
-            canSignInWithGoogle = canExitToSignIn,
-            credentialManager = credentialManager,
-            onGoogleSignInSuccess = {
-                showAiSummaryScreen = false
-                showProfileSettings = false
-                onGoogleSignInSuccess()
-            },
-            onGenerateAi = vm::generateAiSuggestions,
-            onBack = { showAiSummaryScreen = false },
-        )
-        return
-    }
-
     if (showProfileSettings) {
         ProfileSettingsScreen(
             profile = loadedProfile,
@@ -940,6 +1107,24 @@ private fun SankalpMainShell(
                 }
             },
             appearance = appearance,
+            scopeThemeConfig = scopeThemeConfig,
+            onScopeThemeConfigChange = handleScopeThemeConfigChange,
+            activeThemeScope = when (currentTab) {
+                AppTab.TASKS -> when (selectedTaskCategory) {
+                    TaskCategory.GENERAL -> ThemeScopeKey.SUB_TASKS_GENERAL
+                    TaskCategory.STUDY -> ThemeScopeKey.SUB_TASKS_STUDY
+                    TaskCategory.WORKOUT -> ThemeScopeKey.SUB_TASKS_WORKOUT
+                }
+                AppTab.PROGRESS -> when (activeProgressSubTab) {
+                    ProgressSubTab.TODAY -> ThemeScopeKey.SUB_PROGRESS_TODAY
+                    ProgressSubTab.HISTORY -> ThemeScopeKey.SUB_PROGRESS_HISTORY
+                    ProgressSubTab.AI_SUMMARY -> ThemeScopeKey.SUB_PROGRESS_AI
+                }
+                AppTab.PARTNER -> when (activePartnerTopTab) {
+                    PartnerTopTab.CIRCLE -> ThemeScopeKey.SUB_CIRCLE_PEOPLE
+                    PartnerTopTab.NEW -> ThemeScopeKey.SUB_CIRCLE_ADD_NEW
+                }
+            },
             onAppearanceChange = handleAppearanceUpdate,
             onResetTheme = handleResetTheme,
             isOfflineGuest = vm.isOfflineGuest,
@@ -952,13 +1137,15 @@ private fun SankalpMainShell(
                 onGoogleSignInSuccess()
             },
             onBack = { showProfileSettings = false },
-            onSaveProfile = { displayName, age, gender, photoBase64 ->
+            onSaveProfile = { displayName, age, gender, photoBase64, state, district ->
                 vm.updateProfileDetails(
                     displayName = displayName,
                     age = age,
                     gender = gender,
                     photoBase64 = photoBase64,
                     profileCompleted = true,
+                    state = state,
+                    district = district,
                 )
             },
             onUpdateReminder = { enabled, times ->
@@ -976,8 +1163,6 @@ private fun SankalpMainShell(
                     )
                 }
             },
-            onOpenHistory = { showHistoryScreen = true },
-            onOpenAiSummary = { showAiSummaryScreen = true },
             myTasksWithReminders = myTasksWithReminders,
             onToggleTaskReminderActive = vm::toggleTaskReminderActive,
             onSkipTaskReminderToday = vm::skipTaskReminderToday,
@@ -1024,17 +1209,41 @@ private fun SankalpMainShell(
 
     val outerIsDark = resolveDarkTheme(appearance.darkMode)
     val hostActivity = LocalContext.current as? ComponentActivity
-    var tabThemeOverrides by remember(appContext) { mutableStateOf(TabThemePreferences.loadAll(appContext)) }
-    var showTabThemeSheet by remember { mutableStateOf(false) }
-    val activeAccentKind = currentTab.toAccentKind()
+    val tabThemeOverrides = remember(appContext, scopeThemeConfig) { TabThemePreferences.loadAll(appContext) }
+    val activeAccentKind = when (currentTab) {
+        AppTab.TASKS -> TabAccentKind.GENERAL     // Royal Blue / Cyan
+        AppTab.PROGRESS -> TabAccentKind.STUDY    // Emerald Green / Teal
+        AppTab.PARTNER -> TabAccentKind.PARTNER   // Amber Gold / Warm Violet
+    }
+    val activeScopeKey = when (currentTab) {
+        AppTab.TASKS -> when (selectedTaskCategory) {
+            TaskCategory.GENERAL -> ThemeScopeKey.SUB_TASKS_GENERAL
+            TaskCategory.STUDY -> ThemeScopeKey.SUB_TASKS_STUDY
+            TaskCategory.WORKOUT -> ThemeScopeKey.SUB_TASKS_WORKOUT
+        }
+        AppTab.PROGRESS -> when (activeProgressSubTab) {
+            ProgressSubTab.TODAY -> ThemeScopeKey.SUB_PROGRESS_TODAY
+            ProgressSubTab.HISTORY -> ThemeScopeKey.SUB_PROGRESS_HISTORY
+            ProgressSubTab.AI_SUMMARY -> ThemeScopeKey.SUB_PROGRESS_AI
+        }
+        AppTab.PARTNER -> when (activePartnerTopTab) {
+            PartnerTopTab.CIRCLE -> ThemeScopeKey.SUB_CIRCLE_PEOPLE
+            PartnerTopTab.NEW -> ThemeScopeKey.SUB_CIRCLE_ADD_NEW
+        }
+    }
+    val activeGlassPreset = remember(activeScopeKey, scopeThemeConfig, appearance.globalGlassThemeId) {
+        val resolvedId = scopeThemeConfig.resolveGlassThemeId(activeScopeKey, appearance.globalGlassThemeId)
+        GlassThemeLibrary.byId(resolvedId)
+    }
     val activeTabOverride = tabThemeOverrides[activeAccentKind.name] ?: TabThemeOverride()
-    val isPerTabThemeActive = appearance.perTabPastelEnabled || activeTabOverride.isCustomized
+    val isPerTabThemeActive = appearance.perTabPastelEnabled || activeTabOverride.isCustomized || activeGlassPreset != null
 
     TabPastelTheme(
         tab = activeAccentKind,
         enabled = isPerTabThemeActive,
         appearance = appearance,
         override = activeTabOverride,
+        glassPresetOverride = activeGlassPreset,
         preferDarkMode = outerIsDark,
     ) { isTabDark ->
         val tabGlass = glassStyle()
@@ -1064,58 +1273,68 @@ private fun SankalpMainShell(
             }
         }
 
-        if (showTabThemeSheet) {
-            TabThemePickerSheet(
-                tabKind = activeAccentKind,
-                tabLabel = currentTab.label(s),
-                currentOverride = activeTabOverride,
-                preferDarkMode = outerIsDark,
-                onUpdateOverride = { updated ->
-                    TabThemePreferences.save(appContext, activeAccentKind, updated)
-                    tabThemeOverrides = tabThemeOverrides.toMutableMap().apply {
-                        put(activeAccentKind.name, updated)
-                    }
-                },
-                onResetToDefault = {
-                    TabThemePreferences.reset(appContext, activeAccentKind)
-                    tabThemeOverrides = tabThemeOverrides.toMutableMap().apply {
-                        put(activeAccentKind.name, TabThemeOverride())
-                    }
-                    Toast.makeText(
-                        appContext,
-                        s.tabThemeResetToast(currentTab.label(s)),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                },
-                onDismiss = { showTabThemeSheet = false },
-            )
-        }
-
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 600.dp
 
+            val targetGlowCenterX = when (currentTab) {
+                AppTab.TASKS -> 0.18f
+                AppTab.PROGRESS -> 0.50f
+                AppTab.PARTNER -> 0.82f
+            }
+            val glowCenterX by animateFloatAsState(
+                targetValue = targetGlowCenterX,
+                animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+                label = "tab_glow_center_x",
+            )
+
             if (isPerTabThemeActive) {
-                val pastelBg = MaterialTheme.colorScheme.background
-                val primaryGlow = MaterialTheme.colorScheme.primary.copy(alpha = if (isTabDark) 0.24f else 0.14f)
-                val containerGlow = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isTabDark) 0.42f else 0.55f)
+                val baseBg = MaterialTheme.colorScheme.background
+                val primaryColor = MaterialTheme.colorScheme.primary
+                val secondaryColor = MaterialTheme.colorScheme.secondary
+                val bottomWashTop = primaryColor.copy(alpha = if (isTabDark) 0.18f else 0.14f)
+                val bottomWashMid = secondaryColor.copy(alpha = if (isTabDark) 0.08f else 0.06f)
+                val primaryPlumeCore = primaryColor.copy(alpha = if (isTabDark) 0.30f else 0.18f)
+                val primaryPlumeSoft = primaryColor.copy(alpha = if (isTabDark) 0.11f else 0.07f)
+                val secondaryBloomCore = secondaryColor.copy(alpha = if (isTabDark) 0.18f else 0.11f)
+                val secondaryBloomSoft = secondaryColor.copy(alpha = if (isTabDark) 0.06f else 0.04f)
+                val upperAmbient = primaryColor.copy(alpha = if (isTabDark) 0.10f else 0.06f)
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .drawWithCache {
-                            val topOrb = Brush.radialGradient(
-                                colors = listOf(containerGlow, primaryGlow, Color.Transparent),
-                                center = Offset(size.width * 0.2f, size.height * 0.06f),
-                                radius = size.maxDimension * 0.65f,
+                            if (size.width <= 0f || size.height <= 0f) {
+                                return@drawWithCache onDrawBehind {
+                                    drawRect(color = baseBg)
+                                }
+                            }
+                            // Subtle bottom-to-top full-screen ambient tint wash
+                            val verticalWash = Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to upperAmbient,
+                                    0.38f to Color.Transparent,
+                                    0.72f to bottomWashMid,
+                                    1.0f to bottomWashTop,
+                                ),
                             )
-                            val bottomOrb = Brush.radialGradient(
-                                colors = listOf(primaryGlow, Color.Transparent),
-                                center = Offset(size.width * 0.85f, size.height * 0.94f),
-                                radius = size.maxDimension * 0.55f,
+                            // Primary glow plume radiating upward from behind the active bottom tab
+                            val activeTabPlume = Brush.radialGradient(
+                                colors = listOf(primaryPlumeCore, primaryPlumeSoft, Color.Transparent),
+                                center = Offset(size.width * glowCenterX, size.height * 0.98f),
+                                radius = (size.maxDimension * 0.72f).coerceAtLeast(1f),
+                            )
+                            // Secondary dual-tone ambient bloom floating across upper-opposite quadrant
+                            val secondaryX = 1f - (glowCenterX * 0.75f + 0.12f)
+                            val secondaryOrb = Brush.radialGradient(
+                                colors = listOf(secondaryBloomCore, secondaryBloomSoft, Color.Transparent),
+                                center = Offset(size.width * secondaryX, size.height * 0.22f),
+                                radius = (size.maxDimension * 0.60f).coerceAtLeast(1f),
                             )
                             onDrawBehind {
-                                drawRect(color = pastelBg)
-                                drawRect(brush = topOrb)
-                                drawRect(brush = bottomOrb)
+                                drawRect(color = baseBg)
+                                drawRect(brush = verticalWash)
+                                drawRect(brush = activeTabPlume)
+                                drawRect(brush = secondaryOrb)
                             }
                         },
                 )
@@ -1139,9 +1358,9 @@ private fun SankalpMainShell(
                                     colors = NavigationRailItemDefaults.colors(
                                         selectedIconColor = MaterialTheme.colorScheme.primary,
                                         selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isTabDark) 0.24f else 0.16f),
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
                                     ),
                                     icon = {
                                         TabIconWithBadge(
@@ -1158,6 +1377,7 @@ private fun SankalpMainShell(
                                     label = {
                                         Text(
                                             text = tab.label(s),
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -1204,44 +1424,13 @@ private fun SankalpMainShell(
                                 Text(
                                     text = when (currentTab) {
                                         AppTab.TASKS -> s.appName
-                                        AppTab.STUDY -> s.catStudy
-                                        AppTab.WORKOUT -> s.catWorkout
+                                        AppTab.PROGRESS -> s.navMyProgress
                                         AppTab.PARTNER -> s.topBarPartner
                                     },
                                     fontWeight = FontWeight.Bold,
                                 )
                             },
                             actions = {
-                                val paletteInteraction = remember { MutableInteractionSource() }
-                                val palettePressed by paletteInteraction.collectIsPressedAsState()
-                                IconButton(
-                                    onClick = { showTabThemeSheet = true },
-                                    interactionSource = paletteInteraction,
-                                    modifier = Modifier
-                                        .floatingPressScale(paletteInteraction, pressedScale = 0.92f)
-                                        .testTag("open_tab_theme_button"),
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.glassSpecularHighlight(
-                                            cornerRadius = 18.dp,
-                                            glowActive = palettePressed || activeTabOverride.isCustomized,
-                                            accentColor = MaterialTheme.colorScheme.primary,
-                                        ),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Palette,
-                                            contentDescription = s.cdCustomizeTabTheme(currentTab.label(s)),
-                                            tint = if (activeTabOverride.isCustomized) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                    }
-                                }
-
                                 val bellInteraction = remember { MutableInteractionSource() }
                                 val bellPressed by bellInteraction.collectIsPressedAsState()
                                 IconButton(
@@ -1330,16 +1519,15 @@ private fun SankalpMainShell(
                     }
                 },
                 floatingActionButton = {
-                    val isTaskTab = currentTab == AppTab.TASKS || currentTab == AppTab.WORKOUT || currentTab == AppTab.STUDY
-                    if (isTaskTab && selectedDay != DayFilter.YESTERDAY) {
+                    if (currentTab == AppTab.TASKS && selectedDay != DayFilter.YESTERDAY) {
                         val fabInteraction = remember { MutableInteractionSource() }
                         FloatingActionButton(
                             onClick = { showAddSheet = true },
                             interactionSource = fabInteraction,
-                            containerColor = when (currentTab) {
-                                AppTab.WORKOUT -> MaterialTheme.colorScheme.secondary
-                                AppTab.STUDY -> MaterialTheme.colorScheme.tertiary
-                                else -> MaterialTheme.colorScheme.primary
+                            containerColor = when (selectedTaskCategory) {
+                                TaskCategory.WORKOUT -> MaterialTheme.colorScheme.secondary
+                                TaskCategory.STUDY -> MaterialTheme.colorScheme.tertiary
+                                TaskCategory.GENERAL -> MaterialTheme.colorScheme.primary
                             },
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier
@@ -1357,57 +1545,112 @@ private fun SankalpMainShell(
                     if (!useRail) {
                         Column {
                             if (tabGlass.enabled) {
+                                val edgeBase = tabGlass.barEdgeColor()
+                                val edgeHighlight = MaterialTheme.colorScheme.primary.copy(alpha = if (isTabDark) 0.78f else 0.62f)
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(1.dp)
-                                        .background(tabGlass.barEdgeColor()),
+                                        .height(1.2.dp)
+                                        .drawWithCache {
+                                            val glowEdge = Brush.horizontalGradient(
+                                                0.0f to edgeBase,
+                                                (glowCenterX - 0.24f).coerceAtLeast(0f) to edgeBase,
+                                                glowCenterX.coerceIn(0.01f, 0.99f) to edgeHighlight,
+                                                (glowCenterX + 0.24f).coerceAtMost(1f) to edgeBase,
+                                                1.0f to edgeBase,
+                                            )
+                                            onDrawBehind {
+                                                drawRect(brush = glowEdge)
+                                            }
+                                        },
                                 )
                             }
-                            NavigationBar(
-                                containerColor = tabGlass.barFill(MaterialTheme.colorScheme.surfaceContainerLowest),
-                                contentColor = MaterialTheme.colorScheme.onBackground,
+                            Surface(
+                                color = tabGlass.barFill(MaterialTheme.colorScheme.surfaceContainerLowest),
                                 tonalElevation = if (tabGlass.enabled) 0.dp else 3.dp,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                AppTab.entries.forEach { tab ->
-                                    val selected = currentTab == tab
-                                    val navInteraction = remember { MutableInteractionSource() }
-                                    val navPressed by navInteraction.collectIsPressedAsState()
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = { currentTab = tab },
-                                        interactionSource = navInteraction,
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        ),
-                                        icon = {
-                                            TabIconWithBadge(
-                                                tab = tab,
-                                                selected = selected,
-                                                pressed = navPressed,
-                                                pendingApprovalsCount = when (tab) {
-                                                    AppTab.TASKS -> tasksBadgeCount
-                                                    AppTab.PARTNER -> partnerBadgeCount
-                                                    else -> 0
-                                                },
-                                            )
-                                        },
-                                        label = {
-                                            Text(
-                                                text = tab.label(s),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        },
-                                        modifier = Modifier
-                                            .floatingPressScale(navInteraction)
-                                            .testTag(tab.testTag),
-                                    )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .navigationBarsPadding()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    AppTab.entries.forEach { tab ->
+                                        val selected = currentTab == tab
+                                        val navInteraction = remember { MutableInteractionSource() }
+                                        val navPressed by navInteraction.collectIsPressedAsState()
+                                        val accent = MaterialTheme.colorScheme.primary
+                                        val navAnimSpec = tween<Color>(durationMillis = 360, easing = FastOutSlowInEasing)
+                                        val pillFill by animateColorAsState(
+                                            targetValue = if (selected) accent.copy(alpha = if (isTabDark) 0.22f else 0.16f) else Color.Transparent,
+                                            animationSpec = navAnimSpec,
+                                            label = "nav_pill_fill_${tab.name}",
+                                        )
+                                        val pillBorder by animateColorAsState(
+                                            targetValue = if (selected) accent.copy(alpha = if (isTabDark) 0.72f else 0.56f) else Color.Transparent,
+                                            animationSpec = navAnimSpec,
+                                            label = "nav_pill_border_${tab.name}",
+                                        )
+                                        val itemFg by animateColorAsState(
+                                            targetValue = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
+                                            animationSpec = navAnimSpec,
+                                            label = "nav_item_fg_${tab.name}",
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(18.dp),
+                                            color = pillFill,
+                                            border = if (selected) BorderStroke(1.25.dp, pillBorder) else null,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(54.dp)
+                                                .floatingPressScale(navInteraction)
+                                                .glassSpecularHighlight(
+                                                    cornerRadius = 18.dp,
+                                                    glowActive = selected || navPressed,
+                                                    accentColor = accent,
+                                                )
+                                                .clickable(
+                                                    interactionSource = navInteraction,
+                                                    indication = null,
+                                                    onClick = { currentTab = tab },
+                                                )
+                                                .testTag(tab.testTag),
+                                        ) {
+                                            androidx.compose.foundation.layout.Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(horizontal = 6.dp),
+                                            ) {
+                                                androidx.compose.runtime.CompositionLocalProvider(
+                                                    androidx.compose.material3.LocalContentColor provides itemFg,
+                                                ) {
+                                                    TabIconWithBadge(
+                                                        tab = tab,
+                                                        selected = selected,
+                                                        pressed = navPressed,
+                                                        pendingApprovalsCount = when (tab) {
+                                                            AppTab.TASKS -> tasksBadgeCount
+                                                            AppTab.PARTNER -> partnerBadgeCount
+                                                            else -> 0
+                                                        },
+                                                    )
+                                                }
+                                                Text(
+                                                    text = tab.label(s),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = itemFg,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1419,8 +1662,19 @@ private fun SankalpMainShell(
                     AppTab.TASKS -> TasksScreen(
                         userId = userId,
                         tasksState = tasksState,
+                        selectedCategory = selectedTaskCategory,
+                        onSelectCategory = { selectedTaskCategory = it },
                         selectedDay = selectedDay,
                         onSelectDay = vm::selectDay,
+                        onQuickAdd = { category, title, mins ->
+                            vm.addSelfTask(
+                                title = title,
+                                notes = "",
+                                category = category,
+                                dateKey = DateKeys.keyForOffset(selectedDay.offsetDays),
+                                targetMinutes = mins,
+                            )
+                        },
                         onSetStatus = handleTaskStatusChange,
                         onDeleteTask = vm::deleteTask,
                         onEditTask = { task -> editingTask = task },
@@ -1432,49 +1686,18 @@ private fun SankalpMainShell(
                         modifier = contentModifier,
                     )
 
-                    AppTab.WORKOUT -> CategoryScreen(
-                        category = TaskCategory.WORKOUT,
-                        userId = userId,
+                    AppTab.PROGRESS -> ProgressScreen(
+                        metrics = metrics,
+                        aiInsightState = aiInsightState,
+                        aiActionState = aiActionState,
+                        profile = loadedProfile,
                         tasksState = tasksState,
-                        selectedDay = selectedDay,
-                        onSelectDay = vm::selectDay,
-                        onQuickAdd = { title, mins ->
-                            vm.addSelfTask(
-                                title = title,
-                                notes = "",
-                                category = TaskCategory.WORKOUT,
-                                dateKey = DateKeys.keyForOffset(selectedDay.offsetDays),
-                                targetMinutes = mins,
-                            )
-                        },
-                        onSetStatus = handleTaskStatusChange,
-                        onDeleteTask = vm::deleteTask,
-                        onEditTask = { task -> editingTask = task },
-                        onUpdateReminderTime = vm::updateTaskReminderTime,
-                        onOpenAddTask = { showAddSheet = true },
-                        modifier = contentModifier,
-                    )
-
-                    AppTab.STUDY -> CategoryScreen(
-                        category = TaskCategory.STUDY,
-                        userId = userId,
-                        tasksState = tasksState,
-                        selectedDay = selectedDay,
-                        onSelectDay = vm::selectDay,
-                        onQuickAdd = { title, mins ->
-                            vm.addSelfTask(
-                                title = title,
-                                notes = "",
-                                category = TaskCategory.STUDY,
-                                dateKey = DateKeys.keyForOffset(selectedDay.offsetDays),
-                                targetMinutes = mins,
-                            )
-                        },
-                        onSetStatus = handleTaskStatusChange,
-                        onDeleteTask = vm::deleteTask,
-                        onEditTask = { task -> editingTask = task },
-                        onUpdateReminderTime = vm::updateTaskReminderTime,
-                        onOpenAddTask = { showAddSheet = true },
+                        isOfflineGuest = vm.isOfflineGuest,
+                        canSignInWithGoogle = canExitToSignIn,
+                        credentialManager = credentialManager,
+                        onGoogleSignInSuccess = onGoogleSignInSuccess,
+                        onGenerateAi = vm::generateAiSuggestions,
+                        onSubTabChanged = { activeProgressSubTab = it },
                         modifier = contentModifier,
                     )
 
@@ -1500,6 +1723,22 @@ private fun SankalpMainShell(
                         onNotifyCopied = {
                             scope.launch {
                                 snackbarHostState.showSnackbar(s.snackCodeCopied)
+                            }
+                        },
+                        onTopTabChanged = { activePartnerTopTab = it },
+                        storyRepository = storyRepository,
+                        onUpdateProfilePhoto = { encoded ->
+                            val currentProfile = (profileState as? DataUiState.Success)?.data
+                            if (currentProfile != null) {
+                                vm.updateProfileDetails(
+                                    displayName = currentProfile.displayName.ifBlank { s.storiesYourStory },
+                                    age = currentProfile.age,
+                                    gender = currentProfile.gender,
+                                    photoBase64 = encoded,
+                                    profileCompleted = currentProfile.profileCompleted,
+                                    state = currentProfile.state,
+                                    district = currentProfile.district,
+                                )
                             }
                         },
                         modifier = contentModifier,

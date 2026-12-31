@@ -150,25 +150,36 @@ fun ConfettiCelebrationOverlay(
     if (event == null) return
 
     val particles = remember(event.id) {
-        buildParticles(event.id, event.isAllComplete)
+        try {
+            buildParticles(event.id, event.isAllComplete)
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
     val progress = remember(event.id) { Animatable(0f) }
     var showBanner by remember(event.id) { mutableStateOf(false) }
 
     LaunchedEffect(event.id) {
-        showBanner = true
-        val burstDuration = if (event.isAllComplete) 1850 else 1500
-        progress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = burstDuration, easing = LinearEasing),
-        )
-        // Allow banner to linger briefly on grand completion before fading cleanly.
-        if (event.isAllComplete) {
-            delay(450)
+        try {
+            showBanner = true
+            val burstDuration = if (event.isAllComplete) 1850 else 1500
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = burstDuration, easing = LinearEasing),
+            )
+            // Allow banner to linger briefly on grand completion before fading cleanly.
+            if (event.isAllComplete) {
+                delay(450)
+            }
+            showBanner = false
+            delay(260)
+            onFinished()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            showBanner = false
+            onFinished()
         }
-        showBanner = false
-        delay(260)
-        onFinished()
     }
 
     val bannerBg = if (event.isAllComplete) {
@@ -197,60 +208,65 @@ fun ConfettiCelebrationOverlay(
     Box(modifier = modifier.fillMaxSize()) {
         // Confetti Canvas layer — strictly pass-through (no pointer modifiers)
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            if (w <= 0f || h <= 0f) return@Canvas
             val t = progress.value
-            if (t < 1f) {
-                val w = size.width
-                val h = size.height
-                val globalAlpha = if (t > 0.68f) {
-                    ((1f - t) / 0.32f).coerceIn(0f, 1f)
-                } else {
-                    1f
-                }
-                val easedT = FastOutSlowInEasing.transform((t * 1.15f).coerceAtMost(1f))
-                for (i in particles.indices) {
-                    val p = particles[i]
-                    val sway = sin((t * p.swayFreq * 2f * PI.toFloat()) + p.phase) * p.swayAmp
-                    val px = (p.originX + p.vx * easedT * 0.62f + sway) * w
-                    val py = (p.originY + p.vy * t + 0.5f * p.gravity * t * t) * h
-                    if (py < -40f || py > h + 40f || px < -40f || px > w + 40f) continue
+            if (t < 1f && particles.isNotEmpty()) {
+                try {
+                    val globalAlpha = if (t > 0.68f) {
+                        ((1f - t) / 0.32f).coerceIn(0f, 1f)
+                    } else {
+                        1f
+                    }
+                    val easedT = FastOutSlowInEasing.transform((t * 1.15f).coerceAtMost(1f))
+                    for (i in particles.indices) {
+                        val p = particles[i]
+                        val sway = sin((t * p.swayFreq * 2f * PI.toFloat()) + p.phase) * p.swayAmp
+                        val px = (p.originX + p.vx * easedT * 0.62f + sway) * w
+                        val py = (p.originY + p.vy * t + 0.5f * p.gravity * t * t) * h
+                        if (py < -40f || py > h + 40f || px < -40f || px > w + 40f) continue
 
-                    val sizePx = p.sizeDp * density
-                    val angle = p.rotationStart + p.rotationSpeed * t
-                    val color = p.color.copy(alpha = globalAlpha)
+                        val sizePx = (p.sizeDp * density).coerceAtLeast(1f)
+                        val angle = p.rotationStart + p.rotationSpeed * t
+                        val color = p.color.copy(alpha = globalAlpha)
 
-                    when (p.shape) {
-                        ConfettiShape.CIRCLE -> {
-                            drawCircle(
-                                color = color,
-                                radius = sizePx * 0.45f,
-                                center = Offset(px, py),
-                            )
-                        }
-                        ConfettiShape.RIBBON -> {
-                            val rw = sizePx * 1.3f
-                            val rh = sizePx * p.aspect
-                            rotate(degrees = angle, pivot = Offset(px, py)) {
-                                drawRoundRect(
+                        when (p.shape) {
+                            ConfettiShape.CIRCLE -> {
+                                drawCircle(
                                     color = color,
-                                    topLeft = Offset(px - rw / 2f, py - rh / 2f),
-                                    size = Size(rw, rh),
-                                    cornerRadius = CornerRadius(rh * 0.4f, rh * 0.4f),
+                                    radius = (sizePx * 0.45f).coerceAtLeast(0.5f),
+                                    center = Offset(px, py),
                                 )
                             }
-                        }
-                        ConfettiShape.DIAMOND -> {
-                            val half = sizePx * 0.55f
-                            rotate(degrees = angle, pivot = Offset(px, py)) {
-                                diamondPath.reset()
-                                diamondPath.moveTo(px, py - half)
-                                diamondPath.lineTo(px + half * 0.72f, py)
-                                diamondPath.lineTo(px, py + half)
-                                diamondPath.lineTo(px - half * 0.72f, py)
-                                diamondPath.close()
-                                drawPath(path = diamondPath, color = color)
+                            ConfettiShape.RIBBON -> {
+                                val rw = (sizePx * 1.3f).coerceAtLeast(1f)
+                                val rh = (sizePx * p.aspect).coerceAtLeast(1f)
+                                rotate(degrees = angle, pivot = Offset(px, py)) {
+                                    drawRoundRect(
+                                        color = color,
+                                        topLeft = Offset(px - rw / 2f, py - rh / 2f),
+                                        size = Size(rw, rh),
+                                        cornerRadius = CornerRadius(rh * 0.4f, rh * 0.4f),
+                                    )
+                                }
+                            }
+                            ConfettiShape.DIAMOND -> {
+                                val half = (sizePx * 0.55f).coerceAtLeast(0.5f)
+                                rotate(degrees = angle, pivot = Offset(px, py)) {
+                                    diamondPath.reset()
+                                    diamondPath.moveTo(px, py - half)
+                                    diamondPath.lineTo(px + half * 0.72f, py)
+                                    diamondPath.lineTo(px, py + half)
+                                    diamondPath.lineTo(px - half * 0.72f, py)
+                                    diamondPath.close()
+                                    drawPath(path = diamondPath, color = color)
+                                }
                             }
                         }
                     }
+                } catch (_: Throwable) {
+                    // Never crash UI on confetti draw error.
                 }
             }
         }

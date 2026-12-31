@@ -87,8 +87,13 @@ fun Modifier.glassSpecularHighlight(
     val rimAccentAlpha = if (glass.isDark) 0.20f else 0.12f
 
     this.drawWithCache {
-        val radiusPx = cornerRadius.toPx()
+        if (size.width <= 0f || size.height <= 0f) {
+            return@drawWithCache onDrawWithContent { drawContent() }
+        }
+        val radiusPx = cornerRadius.toPx().coerceAtLeast(0f)
         val cr = CornerRadius(radiusPx, radiusPx)
+        val sheenEndY = (size.height * 0.42f).coerceAtLeast(1f)
+        val rimEndY = (size.height * 0.40f).coerceAtLeast(1f)
         val sheenBrush = Brush.verticalGradient(
             colors = listOf(
                 Color.White.copy(alpha = topSheenAlpha),
@@ -96,7 +101,7 @@ fun Modifier.glassSpecularHighlight(
                 Color.Transparent,
             ),
             startY = 0f,
-            endY = size.height * 0.42f,
+            endY = sheenEndY,
         )
         val rimStroke = Stroke(width = 1.dp.toPx())
         val rimBrush = Brush.verticalGradient(
@@ -106,7 +111,7 @@ fun Modifier.glassSpecularHighlight(
                 Color.Transparent,
             ),
             startY = 0f,
-            endY = size.height * 0.40f,
+            endY = rimEndY,
         )
 
         onDrawWithContent {
@@ -115,7 +120,7 @@ fun Modifier.glassSpecularHighlight(
             drawRoundRect(
                 brush = sheenBrush,
                 topLeft = Offset.Zero,
-                size = Size(size.width, size.height * 0.42f),
+                size = Size(size.width, sheenEndY.coerceAtMost(size.height)),
                 cornerRadius = cr,
             )
             // Delicate upper specular rim highlight
@@ -130,7 +135,7 @@ fun Modifier.glassSpecularHighlight(
                 style = rimStroke,
             )
             // Soft accent-colored liquid glass glow when pressed/expanded/active
-            if (glowAlpha > 0.004f) {
+            if (glowAlpha > 0.004f && size.maxDimension > 0f) {
                 val glowBrush = Brush.radialGradient(
                     colors = listOf(
                         resolvedAccent.copy(alpha = glowAlpha),
@@ -138,7 +143,7 @@ fun Modifier.glassSpecularHighlight(
                         Color.Transparent,
                     ),
                     center = Offset(size.width * 0.5f, size.height * 0.12f),
-                    radius = size.maxDimension * 0.85f,
+                    radius = (size.maxDimension * 0.85f).coerceAtLeast(1f),
                 )
                 drawRoundRect(
                     brush = glowBrush,

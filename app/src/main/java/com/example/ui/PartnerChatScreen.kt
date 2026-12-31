@@ -3,14 +3,20 @@ package com.example.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.database.ContentObserver
+import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -31,13 +37,18 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
@@ -48,6 +59,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +70,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,20 +82,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.ChatMessage
@@ -91,17 +109,24 @@ import com.example.data.ChatMetadata
 import com.example.data.ChatPrivacyPreferences
 import com.example.data.ChatRepository
 import com.example.data.ChatTheme
+import com.example.data.DateKeys
 import com.example.data.DisappearingMode
 import com.example.data.PartnerLink
 import com.example.i18n.appStrings
+import com.example.notifications.NotificationHelper
+import com.example.ui.theme.MissedRed
 import com.example.ui.theme.PendingAmber
 import com.example.ui.theme.floatingPressScale
 import com.example.ui.theme.glassSpecularHighlight
+import com.google.firebase.Timestamp
 import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val chatCleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -130,8 +155,12 @@ fun PartnerChatScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    val chatId = partnerLink.id
     val partnerUid = partnerLink.partnerUidFor(userId).orEmpty()
+    val chatId = if (userId.isNotBlank() && partnerUid.isNotBlank()) {
+        DateKeys.pairDocId(userId, partnerUid)
+    } else {
+        partnerLink.id
+    }
     val partnerName = partnerLink.partnerNameFor(userId)?.ifBlank { s.defaultPartnerName } ?: s.defaultPartnerName
     val partnerPhotoBase64 = partnerLink.partnerPhotoBase64For(userId)
 
@@ -139,31 +168,93 @@ fun PartnerChatScreen(
     val messagesFlow = remember(chatId, chatRepository) { chatRepository.observeMessages(chatId) }
     val metadata by metadataFlow.collectAsStateWithLifecycle(initialValue = null as ChatMetadata?)
     val rawMessages by messagesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    var optimisticMessages by remember(chatId) { mutableStateOf<List<ChatMessage>>(emptyList()) }
 
     val activeTheme = metadata?.parsedTheme ?: ChatTheme.GREEN_GLASS
     val activeMode = metadata?.parsedDisappearingMode ?: DisappearingMode.OFF
 
-    // Hide already-expired messages immediately on device while backend deletes them.
-    val messages = remember(rawMessages) {
+    // Merge server/listener messages with optimistic local sends and hide expired messages.
+    val messages = remember(rawMessages, optimisticMessages) {
         val now = System.currentTimeMillis()
-        rawMessages.filterNot { it.isExpired(now) }
+        val liveIds = rawMessages.map { it.id }.toSet()
+        val pendingOnly = optimisticMessages.filter { it.id !in liveIds }
+        (rawMessages + pendingOnly)
+            .sortedWith(
+                compareBy<ChatMessage> { it.createdAt?.toDate()?.time ?: Long.MAX_VALUE }
+                    .thenBy { it.id }
+            )
+            .filterNot { it.isExpired(now) }
     }
 
+    val clipboardManager = LocalClipboardManager.current
     var blockScreenshots by remember(chatId) {
         mutableStateOf(ChatPrivacyPreferences.isBlockScreenshotsEnabled(context, chatId))
     }
+    var idleFreezeEnabled by remember(chatId) {
+        mutableStateOf(ChatPrivacyPreferences.isIdleFreezeEnabled(context, chatId))
+    }
+    var isChatFrozen by remember(chatId) { mutableStateOf(false) }
+    var lastInteractionTick by remember(chatId) { mutableLongStateOf(0L) }
     var draftText by remember { mutableStateOf("") }
+    var replyTarget by remember(chatId) { mutableStateOf<ChatMessage?>(null) }
+    var selectedMessageForMenu by remember(chatId) { mutableStateOf<ChatMessage?>(null) }
     var isSending by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showThemeSheet by remember { mutableStateOf(false) }
     var showDisappearingSheet by remember { mutableStateOf(false) }
     var lastScreenshotAlertMs by remember { mutableLongStateOf(0L) }
+    var lastScreenshotUri by remember(chatId) { mutableStateOf<String?>(null) }
+
+    // 5-second (5000ms) idle timer for the creeping translucent icy Freeze Overlay
+    LaunchedEffect(
+        idleFreezeEnabled,
+        lastInteractionTick,
+        isChatFrozen,
+        showOverflowMenu,
+        showThemeSheet,
+        showDisappearingSheet,
+        selectedMessageForMenu != null,
+    ) {
+        if (idleFreezeEnabled && !isChatFrozen && !showOverflowMenu && !showThemeSheet && !showDisappearingSheet && selectedMessageForMenu == null) {
+            delay(5_000L)
+            isChatFrozen = true
+        }
+    }
+
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress && !isChatFrozen) {
+            lastInteractionTick++
+        }
+    }
+
+    // Track active open chat so incoming notifications are suppressed while viewing this thread.
+    DisposableEffect(chatId) {
+        NotificationHelper.activeOpenChatId = chatId
+        onDispose {
+            if (NotificationHelper.activeOpenChatId == chatId) {
+                NotificationHelper.activeOpenChatId = null
+            }
+        }
+    }
 
     val triggerScreenshotAlert: () -> Unit = {
         val now = System.currentTimeMillis()
-        if (now - lastScreenshotAlertMs >= 5_000L) {
+        if (now - lastScreenshotAlertMs >= 4_000L) {
             lastScreenshotAlertMs = now
-            Toast.makeText(context, s.chatScreenshotToast, Toast.LENGTH_SHORT).show()
+            val msgId = "ss_${UUID.randomUUID().toString().replace("-", "").take(18)}"
+            val alertText = s.chatScreenshotAlertText(myDisplayName)
+            val optimisticAlert = ChatMessage(
+                id = msgId,
+                senderId = userId,
+                senderName = myDisplayName,
+                text = alertText,
+                messageType = ChatMessageType.SYSTEM_SCREENSHOT_ALERT.raw,
+                disappearingMode = activeMode.raw,
+                seenByUids = listOf(userId),
+                createdAt = Timestamp(Date(now)),
+            )
+            optimisticMessages = optimisticMessages + optimisticAlert
+            Toast.makeText(context, s.chatScreenshotSelfNotice, Toast.LENGTH_SHORT).show()
             scope.launch {
                 try {
                     chatRepository.postScreenshotAlert(
@@ -171,11 +262,12 @@ fun PartnerChatScreen(
                         uidA = userId,
                         uidB = partnerUid,
                         senderName = myDisplayName,
-                        alertText = s.chatScreenshotAlertText(myDisplayName),
+                        alertText = alertText,
                         activeMode = activeMode,
+                        messageId = msgId,
                     )
                 } catch (_: Throwable) {
-                    // Best-effort alert
+                    optimisticMessages = optimisticMessages.filterNot { it.id == msgId }
                 }
             }
         }
@@ -204,9 +296,13 @@ fun PartnerChatScreen(
         }
     }
 
-    // Automatically remove expired 24h messages & mark incoming messages seen.
+    // Automatically prune confirmed optimistic messages, remove expired 24h messages & mark incoming seen.
     LaunchedEffect(rawMessages) {
         if (rawMessages.isNotEmpty()) {
+            val confirmedIds = rawMessages.map { it.id }.toSet()
+            if (optimisticMessages.any { it.id in confirmedIds }) {
+                optimisticMessages = optimisticMessages.filterNot { it.id in confirmedIds }
+            }
             try {
                 chatRepository.cleanupExpiredMessages(chatId, rawMessages)
                 chatRepository.markMessagesSeen(chatId, userId, rawMessages)
@@ -236,7 +332,7 @@ fun PartnerChatScreen(
         }
     }
 
-    // Native Android 14+ (API 34+) ScreenCaptureCallback for best-effort screenshot detection.
+    // Screenshot detection: native Android 14+ callback, plus safe MediaStore ContentObserver fallback for older versions.
     DisposableEffect(activity, chatId, activeMode) {
         if (activity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val callback = Activity.ScreenCaptureCallback {
@@ -258,29 +354,75 @@ fun PartnerChatScreen(
                 }
             }
         } else {
-            onDispose {}
-        }
-    }
-
-    // Best-effort window focus-loss heuristic while in Vanish/24h mode (heavily debounced).
-    val windowInfo = LocalWindowInfo.current
-    var hadFocusOnce by remember { mutableStateOf(false) }
-    val localView = LocalView.current
-    LaunchedEffect(windowInfo.isWindowFocused, activeMode, showThemeSheet, showDisappearingSheet, showOverflowMenu) {
-        if (windowInfo.isWindowFocused) {
-            hadFocusOnce = true
-        } else if (
-            hadFocusOnce &&
-            activeMode != DisappearingMode.OFF &&
-            !showThemeSheet &&
-            !showDisappearingSheet &&
-            !showOverflowMenu &&
-            localView.isShown
-        ) {
-            val now = System.currentTimeMillis()
-            if (now - lastScreenshotAlertMs >= 8_000L) {
-                // Only flag subtle focus-loss when no dialog/sheet is covering chat.
-                triggerScreenshotAlert()
+            val resolver = context.contentResolver
+            val handler = Handler(Looper.getMainLooper())
+            val observer = object : ContentObserver(handler) {
+                override fun onChange(selfChange: Boolean, uri: Uri?) {
+                    super.onChange(selfChange, uri)
+                    if (uri == null || !uri.toString().startsWith(MediaStore.Images.Media.EXTERNAL_CONTENT_URI.toString())) {
+                        return
+                    }
+                    val uriKey = uri.toString()
+                    if (uriKey == lastScreenshotUri) return
+                    try {
+                        val projection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            arrayOf(
+                                MediaStore.Images.Media.DISPLAY_NAME,
+                                MediaStore.Images.Media.RELATIVE_PATH,
+                                MediaStore.Images.Media.DATE_ADDED,
+                            )
+                        } else {
+                            arrayOf(
+                                MediaStore.Images.Media.DISPLAY_NAME,
+                                MediaStore.Images.Media.DATA,
+                                MediaStore.Images.Media.DATE_ADDED,
+                            )
+                        }
+                        resolver.query(uri, projection, null, null, null)?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val nameIdx = cursor.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
+                                val pathIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    cursor.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    cursor.getColumnIndex(MediaStore.Images.Media.DATA)
+                                }
+                                val dateIdx = cursor.getColumnIndex(MediaStore.Images.Media.DATE_ADDED)
+                                val displayName = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else ""
+                                val path = if (pathIdx >= 0) cursor.getString(pathIdx).orEmpty() else ""
+                                val dateAddedSec = if (dateIdx >= 0) cursor.getLong(dateIdx) else 0L
+                                val nowSec = System.currentTimeMillis() / 1000L
+                                val isRecent = dateAddedSec <= 0L || (nowSec - dateAddedSec) in -5L..10L
+                                val looksLikeScreenshot = displayName.contains("screenshot", ignoreCase = true) ||
+                                    path.contains("screenshot", ignoreCase = true)
+                                if (isRecent && looksLikeScreenshot) {
+                                    lastScreenshotUri = uriKey
+                                    triggerScreenshotAlert()
+                                }
+                            }
+                        }
+                    } catch (_: SecurityException) {
+                        // Safe no-op without broad storage permissions
+                    } catch (_: Throwable) {
+                        // Safe no-op on vendor MediaStore quirks
+                    }
+                }
+            }
+            try {
+                resolver.registerContentObserver(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    true,
+                    observer,
+                )
+            } catch (_: Throwable) {
+                // Safe no-op
+            }
+            onDispose {
+                try {
+                    resolver.unregisterContentObserver(observer)
+                } catch (_: Throwable) {
+                    // Safe no-op
+                }
             }
         }
     }
@@ -346,11 +488,81 @@ fun PartnerChatScreen(
         )
     }
 
+    selectedMessageForMenu?.let { targetMsg ->
+        val isMineTarget = targetMsg.senderId == userId
+        MessageActionDialog(
+            message = targetMsg,
+            myUid = userId,
+            isMine = isMineTarget,
+            theme = activeTheme,
+            onToggleReaction = { emoji ->
+                selectedMessageForMenu = null
+                scope.launch {
+                    try {
+                        chatRepository.setReaction(
+                            chatId = chatId,
+                            messageId = targetMsg.id,
+                            myUid = userId,
+                            currentReactions = targetMsg.reactions,
+                            emoji = emoji,
+                        )
+                    } catch (_: Throwable) {
+                        Toast.makeText(context, s.chatMessageActionError, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onReply = {
+                replyTarget = targetMsg
+                selectedMessageForMenu = null
+            },
+            onCopy = {
+                clipboardManager.setText(AnnotatedString(targetMsg.text))
+                Toast.makeText(context, s.chatCopiedToast, Toast.LENGTH_SHORT).show()
+                selectedMessageForMenu = null
+            },
+            onDelete = {
+                selectedMessageForMenu = null
+                if (replyTarget?.id == targetMsg.id) {
+                    replyTarget = null
+                }
+                scope.launch {
+                    try {
+                        chatRepository.softDeleteMessage(
+                            chatId = chatId,
+                            messageId = targetMsg.id,
+                            deletedByName = myDisplayName,
+                        )
+                    } catch (_: Throwable) {
+                        Toast.makeText(context, s.chatMessageActionError, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onDismiss = { selectedMessageForMenu = null },
+        )
+    }
+
     val sendCurrentDraft: () -> Unit = {
         val textToSend = draftText.trim()
         if (textToSend.isNotEmpty() && !isSending) {
-            isSending = true
+            val activeReply = replyTarget
+            val msgId = "msg_${UUID.randomUUID().toString().replace("-", "").take(20)}"
+            val optimisticMsg = ChatMessage(
+                id = msgId,
+                senderId = userId,
+                senderName = myDisplayName,
+                text = textToSend,
+                messageType = ChatMessageType.TEXT.raw,
+                disappearingMode = activeMode.raw,
+                seenByUids = listOf(userId),
+                replyToMessageId = activeReply?.id,
+                replyToText = activeReply?.text?.take(300),
+                replyToSender = activeReply?.senderName?.ifBlank { partnerName },
+                createdAt = Timestamp(Date()),
+            )
+            optimisticMessages = optimisticMessages + optimisticMsg
             draftText = ""
+            replyTarget = null
+            isSending = true
             scope.launch {
                 try {
                     chatRepository.sendMessage(
@@ -360,9 +572,15 @@ fun PartnerChatScreen(
                         senderName = myDisplayName,
                         text = textToSend,
                         activeMode = activeMode,
+                        messageId = msgId,
+                        replyToMessageId = activeReply?.id,
+                        replyToText = activeReply?.text,
+                        replyToSender = activeReply?.senderName?.ifBlank { partnerName },
                     )
                 } catch (_: Throwable) {
+                    optimisticMessages = optimisticMessages.filterNot { it.id == msgId }
                     draftText = textToSend
+                    replyTarget = activeReply
                     Toast.makeText(context, s.chatMessageSentError, Toast.LENGTH_SHORT).show()
                 } finally {
                     isSending = false
@@ -375,6 +593,16 @@ fun PartnerChatScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .pointerInput(chatId) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        if (!isChatFrozen) {
+                            lastInteractionTick++
+                        }
+                    }
+                }
+            }
             .background(
                 Brush.verticalGradient(
                     colors = listOf(activeTheme.bgTop, activeTheme.bgBottom),
@@ -597,6 +825,53 @@ fun PartnerChatScreen(
                                         },
                                         modifier = Modifier.testTag("menu_block_screenshots"),
                                     )
+                                    DropdownMenuItem(
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.AcUnit,
+                                                contentDescription = null,
+                                                tint = if (idleFreezeEnabled) Color(0xFF7DD3FC) else Color.White.copy(alpha = 0.72f),
+                                            )
+                                        },
+                                        text = {
+                                            Column(modifier = Modifier.widthIn(max = 200.dp)) {
+                                                Text(s.chatFreezeToggleTitle, color = Color.White)
+                                                Text(
+                                                    text = s.chatFreezeToggleSubtitle,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White.copy(alpha = 0.6f),
+                                                    maxLines = 2,
+                                                )
+                                            }
+                                        },
+                                        trailingIcon = {
+                                            Switch(
+                                                checked = idleFreezeEnabled,
+                                                onCheckedChange = null,
+                                                colors = SwitchDefaults.colors(
+                                                    checkedThumbColor = Color.White,
+                                                    checkedTrackColor = Color(0xFF38BDF8).copy(alpha = 0.75f),
+                                                ),
+                                            )
+                                        },
+                                        onClick = {
+                                            val next = !idleFreezeEnabled
+                                            idleFreezeEnabled = next
+                                            if (!next) {
+                                                isChatFrozen = false
+                                            } else {
+                                                lastInteractionTick++
+                                            }
+                                            ChatPrivacyPreferences.setIdleFreezeEnabled(context, chatId, next)
+                                            Toast.makeText(
+                                                context,
+                                                if (next) s.chatFreezeOnToast else s.chatFreezeOffToast,
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                            showOverflowMenu = false
+                                        },
+                                        modifier = Modifier.testTag("menu_idle_freeze_toggle"),
+                                    )
                                 }
                             }
                         },
@@ -612,11 +887,22 @@ fun PartnerChatScreen(
             bottomBar = {
                 ChatInputBar(
                     draft = draftText,
-                    onDraftChange = { draftText = it },
+                    onDraftChange = {
+                        draftText = it
+                        lastInteractionTick++
+                    },
                     activeTheme = activeTheme,
-                    quickPrompts = s.chatQuickPrompts,
+                    replyTarget = replyTarget,
+                    partnerFallbackName = partnerName,
+                    onCancelReply = {
+                        replyTarget = null
+                        lastInteractionTick++
+                    },
                     isSending = isSending,
-                    onSend = sendCurrentDraft,
+                    onSend = {
+                        lastInteractionTick++
+                        sendCurrentDraft()
+                    },
                 )
             },
         ) { innerPadding ->
@@ -720,8 +1006,13 @@ fun PartnerChatScreen(
                                 }
 
                                 ChatMessageType.SYSTEM_SCREENSHOT_ALERT -> {
+                                    val displayAlert = if (msg.senderId == userId) {
+                                        s.chatScreenshotSelfNotice
+                                    } else {
+                                        s.chatScreenshotPartnerNotice(msg.senderName.ifBlank { partnerName })
+                                    }
                                     SystemNoticePill(
-                                        text = msg.text,
+                                        text = displayAlert,
                                         icon = Icons.Rounded.ScreenshotMonitor,
                                         tint = PendingAmber,
                                         containerColor = PendingAmber.copy(alpha = 0.18f),
@@ -735,8 +1026,14 @@ fun PartnerChatScreen(
                                         message = msg,
                                         isMine = isMine,
                                         isSeen = isSeenByPartner,
+                                        partnerName = partnerName,
                                         theme = activeTheme,
                                         seenLabel = s.chatSeenLabel,
+                                        onLongPress = {
+                                            if (!msg.isDeleted) {
+                                                selectedMessageForMenu = msg
+                                            }
+                                        },
                                     )
                                 }
                             }
@@ -745,6 +1042,15 @@ fun PartnerChatScreen(
                 }
             }
         }
+
+        // Creeping 5-second idle icy frost overlay (reverse-recedes gently on single tap while unlocking chat immediately)
+        ChatFreezeOverlay(
+            visible = isChatFrozen && idleFreezeEnabled,
+            onDismiss = {
+                isChatFrozen = false
+                lastInteractionTick++
+            },
+        )
     }
 }
 
@@ -789,14 +1095,18 @@ private fun SystemNoticePill(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatMessageBubble(
     message: ChatMessage,
     isMine: Boolean,
     isSeen: Boolean,
+    partnerName: String,
     theme: ChatTheme,
     seenLabel: String,
+    onLongPress: () -> Unit,
 ) {
+    val s = appStrings()
     val timeText = remember(message.createdAt) {
         val date = message.createdAt?.toDate() ?: return@remember ""
         SimpleDateFormat("HH:mm", Locale.getDefault()).apply {
@@ -810,9 +1120,57 @@ private fun ChatMessageBubble(
         bottomEnd = if (isMine) 4.dp else 18.dp,
     )
 
-    Row(
+    if (message.isDeleted) {
+        val deletedText = if (isMine) {
+            s.chatMessageDeletedSelf
+        } else {
+            s.chatMessageDeletedPartner(
+                message.deletedByName?.ifBlank { partnerName }
+                    ?: message.senderName.ifBlank { partnerName }
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
+        ) {
+            Surface(
+                shape = bubbleShape,
+                color = Color.White.copy(alpha = 0.05f),
+                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.14f)),
+                modifier = Modifier
+                    .widthIn(max = 280.dp)
+                    .testTag("chat_deleted_bubble_${message.id}"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Block,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.48f),
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = deletedText,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontStyle = FontStyle.Italic,
+                        color = Color.White.copy(alpha = 0.56f),
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    val reactionCounts = remember(message.reactions) {
+        message.reactions.values.filter { it.isNotBlank() }
+    }
+
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
+        horizontalAlignment = if (isMine) Alignment.End else Alignment.Start,
     ) {
         Surface(
             shape = bubbleShape,
@@ -823,16 +1181,62 @@ private fun ChatMessageBubble(
             ),
             modifier = Modifier
                 .widthIn(max = 290.dp)
+                .clip(bubbleShape)
+                .combinedClickable(
+                    onClick = {},
+                    onLongClick = onLongPress,
+                )
                 .glassSpecularHighlight(
                     cornerRadius = 18.dp,
                     glowActive = isMine,
                     accentColor = theme.accent,
-                ),
+                )
+                .testTag("chat_bubble_${message.id}"),
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                if (!message.replyToText.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color.Black.copy(alpha = 0.28f),
+                        border = BorderStroke(0.5.dp, theme.accent.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(2.5.dp)
+                                    .height(24.dp)
+                                    .background(theme.accent, RoundedCornerShape(2.dp)),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = message.replyToSender?.ifBlank { partnerName } ?: partnerName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = theme.accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = message.replyToText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 11.sp,
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
                 Text(
                     text = message.text,
                     style = MaterialTheme.typography.bodyMedium,
@@ -870,6 +1274,183 @@ private fun ChatMessageBubble(
                 }
             }
         }
+        if (reactionCounts.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color(0xE6151E22),
+                border = BorderStroke(0.75.dp, theme.accent.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .padding(top = 2.dp, start = 6.dp, end = 6.dp)
+                    .clickable(onClick = onLongPress)
+                    .testTag("chat_reactions_${message.id}"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    reactionCounts.forEach { emoji ->
+                        Text(text = emoji, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val CHAT_QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "🙏")
+
+@Composable
+private fun MessageActionDialog(
+    message: ChatMessage,
+    myUid: String,
+    isMine: Boolean,
+    theme: ChatTheme,
+    onToggleReaction: (String) -> Unit,
+    onReply: () -> Unit,
+    onCopy: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val s = appStrings()
+    val myCurrentReaction = message.reactions[myUid]
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = Color(0xF011181C),
+            border = BorderStroke(1.dp, theme.accent.copy(alpha = 0.35f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .glassSpecularHighlight(
+                    cornerRadius = 24.dp,
+                    glowActive = true,
+                    accentColor = theme.accent,
+                )
+                .testTag("chat_message_action_menu"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                // Message snippet preview
+                Text(
+                    text = message.text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.72f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+
+                // Emoji reaction bar
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CHAT_QUICK_REACTIONS.forEach { emoji ->
+                        val active = myCurrentReaction == emoji
+                        Surface(
+                            shape = CircleShape,
+                            color = if (active) {
+                                theme.accent.copy(alpha = 0.25f)
+                            } else {
+                                Color.White.copy(alpha = 0.08f)
+                            },
+                            border = BorderStroke(
+                                width = if (active) 1.5.dp else 0.75.dp,
+                                color = if (active) theme.accent else Color.White.copy(alpha = 0.14f),
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable { onToggleReaction(emoji) }
+                                .testTag("chat_react_$emoji"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(text = emoji, fontSize = 22.sp)
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
+
+                // Reply action
+                ChatActionMenuRow(
+                    icon = Icons.AutoMirrored.Rounded.Reply,
+                    label = s.chatActionReply,
+                    tint = theme.accent,
+                    testTag = "chat_action_reply",
+                    onClick = onReply,
+                )
+
+                // Copy action
+                ChatActionMenuRow(
+                    icon = Icons.Rounded.ContentCopy,
+                    label = s.chatActionCopy,
+                    tint = Color.White,
+                    testTag = "chat_action_copy",
+                    onClick = onCopy,
+                )
+
+                // Delete action (sender only)
+                if (isMine) {
+                    ChatActionMenuRow(
+                        icon = Icons.Rounded.DeleteOutline,
+                        label = s.chatActionDelete,
+                        tint = MissedRed,
+                        testTag = "chat_action_delete",
+                        onClick = onDelete,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatActionMenuRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = Color.White.copy(alpha = 0.05f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = tint,
+            )
+        }
     }
 }
 
@@ -878,7 +1459,9 @@ private fun ChatInputBar(
     draft: String,
     onDraftChange: (String) -> Unit,
     activeTheme: ChatTheme,
-    quickPrompts: List<String>,
+    replyTarget: ChatMessage?,
+    partnerFallbackName: String,
+    onCancelReply: () -> Unit,
     isSending: Boolean,
     onSend: () -> Unit,
 ) {
@@ -893,30 +1476,60 @@ private fun ChatInputBar(
             .background(Color.Black.copy(alpha = 0.28f))
             .navigationBarsPadding()
             .imePadding()
-            .padding(top = 6.dp, bottom = 10.dp),
+            .padding(top = 8.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Subtle frosted quick-prompt chips (real text fill)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            quickPrompts.forEach { prompt ->
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = Color.White.copy(alpha = 0.08f),
-                    border = BorderStroke(0.75.dp, activeTheme.accent.copy(alpha = 0.3f)),
-                    modifier = Modifier.clickable { onDraftChange(prompt) },
+        if (replyTarget != null) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color.White.copy(alpha = 0.08f),
+                border = BorderStroke(0.75.dp, activeTheme.accent.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .testTag("chat_reply_preview"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = prompt,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.88f),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height(30.dp)
+                            .background(activeTheme.accent, RoundedCornerShape(2.dp)),
                     )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = s.chatReplyingTo(replyTarget.senderName.ifBlank { partnerFallbackName }),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = activeTheme.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = replyTarget.text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(
+                        onClick = onCancelReply,
+                        modifier = Modifier.testTag("chat_cancel_reply"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = s.chatCancelReplyCd,
+                            tint = Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         }

@@ -130,6 +130,13 @@ data class ChatMessage(
     val disappearingMode: String = DisappearingMode.OFF.raw,
     val expiresAt: Timestamp? = null,
     val seenByUids: List<String> = emptyList(),
+    val replyToMessageId: String? = null,
+    val replyToText: String? = null,
+    val replyToSender: String? = null,
+    val reactions: Map<String, String> = emptyMap(),
+    val isDeleted: Boolean = false,
+    val deletedByUid: String? = null,
+    val deletedByName: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
 ) {
     val parsedType: ChatMessageType get() = ChatMessageType.fromRaw(messageType)
@@ -144,6 +151,7 @@ data class ChatMessage(
 object ChatPrivacyPreferences {
     private const val PREFS_NAME = "sankalp_prefs"
     private const val KEY_BLOCK_PREFIX = "chat_block_screenshots_"
+    private const val KEY_IDLE_FREEZE_PREFIX = "chat_idle_freeze_"
 
     fun isBlockScreenshotsEnabled(context: Context, chatId: String): Boolean {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -153,5 +161,15 @@ object ChatPrivacyPreferences {
     fun setBlockScreenshotsEnabled(context: Context, chatId: String, enabled: Boolean) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putBoolean(KEY_BLOCK_PREFIX + chatId, enabled).apply()
+    }
+
+    fun isIdleFreezeEnabled(context: Context, chatId: String): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_IDLE_FREEZE_PREFIX + chatId, true)
+    }
+
+    fun setIdleFreezeEnabled(context: Context, chatId: String, enabled: Boolean) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_IDLE_FREEZE_PREFIX + chatId, enabled).apply()
     }
 }

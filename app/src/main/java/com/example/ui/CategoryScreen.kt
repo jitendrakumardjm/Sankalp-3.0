@@ -60,6 +60,7 @@ fun CategoryScreen(
     onSetStatus: (String, TaskStatus) -> Unit,
     onDeleteTask: (String) -> Unit,
     onEditTask: (TaskItem) -> Unit = {},
+    onUpdateReminderTime: (String, String) -> Unit = { _, _ -> },
     onOpenAddTask: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -67,7 +68,7 @@ fun CategoryScreen(
     val glass = glassStyle()
     val accent = categoryAccentColor(category)
     val container = categoryContainerColor(category)
-    val activeDateKey = remember(selectedDay) { DateKeys.keyForOffset(selectedDay.offsetDays) }
+    val activeDateKey = DateKeys.keyForOffset(selectedDay.offsetDays)
     val catLabel = category.localizedLabel(s)
     val dayLabel = selectedDay.localizedLabel(s)
 
@@ -306,6 +307,7 @@ fun CategoryScreen(
                                 onSetStatus = { status -> onSetStatus(task.id, status) },
                                 onDelete = { onDeleteTask(task.id) },
                                 onEdit = { onEditTask(task) },
+                                onUpdateReminderTime = { time -> onUpdateReminderTime(task.id, time) },
                             )
                         }
                     }

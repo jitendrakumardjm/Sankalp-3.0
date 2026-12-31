@@ -268,6 +268,52 @@ class AiCoachRepository {
         }
     }
 
+    private val iconSchema = Schema.obj(
+        properties = mapOf(
+            "emoji" to Schema.string(description = "A single Unicode emoji that best represents this task"),
+        )
+    )
+
+    private val iconModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = iconSchema
+                maxOutputTokens = 64
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            },
+            systemInstruction = content {
+                text("Return strictly one single relevant Unicode emoji for the given daily task (English or Hindi/Hinglish).")
+            },
+        )
+    }
+
+    suspend fun suggestTaskIcon(title: String): String? {
+        val clean = title.trim().take(120)
+        if (clean.isEmpty()) return null
+        return try {
+            val response = withTimeout(10_000L) {
+                iconModel.generateContent("Pick the single best emoji for this task: \"$clean\"")
+            }
+            val raw = response.text?.trim().orEmpty()
+            if (raw.isEmpty()) return null
+            val emoji = JSONObject(raw).optString("emoji").trim()
+            if (emoji.isNotEmpty() && emoji.length <= 12 && emoji.none { it.isLetterOrDigit() }) {
+                emoji
+            } else {
+                null
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Log.w(TAG, "Optional AI task icon suggestion skipped", t)
+            null
+        }
+    }
+
     private fun org.json.JSONArray?.toStringList(limit: Int): List<String> {
         if (this == null) return emptyList()
         val result = mutableListOf<String>()

@@ -70,6 +70,8 @@ import com.example.ui.theme.AppearancePreferences
 import com.example.ui.theme.AppearanceSettings
 import com.example.ui.theme.DarkModePreference
 import com.example.ui.theme.PosterPreset
+import com.example.ui.theme.TabAccentKind
+import com.example.ui.theme.TextColorPreset
 import com.example.ui.theme.ThemePalette
 import com.example.ui.theme.floatingPressScale
 import com.example.ui.theme.glassSpecularHighlight
@@ -190,6 +192,60 @@ fun ThemeAppearanceContent(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
 
+            // 0. Automatic Per-Tab Pastel Colors toggle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("per_tab_pastel_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = s.perTabPastelTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = s.perTabPastelSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 2.dp),
+                    ) {
+                        TabAccentKind.entries.forEach { kind ->
+                            Surface(
+                                shape = CircleShape,
+                                color = kind.previewDot,
+                                border = BorderStroke(
+                                    width = if (appearance.perTabPastelEnabled) 1.5.dp else 1.dp,
+                                    color = MaterialTheme.colorScheme.outline.copy(
+                                        alpha = if (appearance.perTabPastelEnabled) 0.55f else 0.30f,
+                                    ),
+                                ),
+                                modifier = Modifier.size(16.dp),
+                            ) {}
+                        }
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = appearance.perTabPastelEnabled,
+                    onCheckedChange = { enabled ->
+                        onAppearanceChange(appearance.copy(perTabPastelEnabled = enabled), false)
+                    },
+                    modifier = Modifier.testTag("per_tab_pastel_switch"),
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
             // 1. Color Theme Palettes (6 swatches)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -218,7 +274,13 @@ fun ThemeAppearanceContent(
                                     interactionSource = swatchInteraction,
                                     indication = LocalIndication.current,
                                     onClick = {
-                                        onAppearanceChange(appearance.copy(palette = palette), true)
+                                        onAppearanceChange(
+                                            appearance.copy(
+                                                palette = palette,
+                                                perTabPastelEnabled = false,
+                                            ),
+                                            true,
+                                        )
                                     },
                                 )
                                 .padding(horizontal = 4.dp, vertical = 4.dp)
@@ -296,7 +358,13 @@ fun ThemeAppearanceContent(
                         FilterChip(
                             selected = selected,
                             onClick = {
-                                onAppearanceChange(appearance.copy(darkMode = mode), true)
+                                onAppearanceChange(
+                                    appearance.copy(
+                                        darkMode = mode,
+                                        perTabPastelEnabled = false,
+                                    ),
+                                    true,
+                                )
                             },
                             interactionSource = modeInteraction,
                             label = { Text(mode.localizedLabel(s)) },
@@ -311,6 +379,120 @@ fun ThemeAppearanceContent(
                                 .floatingPressScale(modeInteraction, pressedScale = 0.96f)
                                 .testTag("theme_mode_${mode.raw.lowercase()}"),
                         )
+                    }
+                }
+            }
+
+            // 2b. Text Color selector
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = s.themeTextColorLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TextColorPreset.entries.forEach { preset ->
+                        val selected = appearance.textColor == preset
+                        val swatchInteraction = remember { MutableInteractionSource() }
+                        val swatchPressed by swatchInteraction.collectIsPressedAsState()
+                        val displayColor = when (preset) {
+                            TextColorPreset.AUTO -> if (isDarkResolved) Color(0xFFE1E5E3) else Color(0xFF191C1B)
+                            else -> preset.color
+                        }
+                        val checkTint = if (preset == TextColorPreset.CHARCOAL || (preset == TextColorPreset.AUTO && !isDarkResolved)) {
+                            Color.White
+                        } else {
+                            Color(0xFF101716)
+                        }
+                        val label = when (preset) {
+                            TextColorPreset.AUTO -> s.textColorAuto
+                            TextColorPreset.PURE_WHITE -> s.textColorWhite
+                            TextColorPreset.SOFT_CREAM -> s.textColorCream
+                            TextColorPreset.MINT_GLOW -> s.textColorMint
+                            TextColorPreset.ICE_BLUE -> s.textColorBlue
+                            TextColorPreset.SOFT_LAVENDER -> s.textColorLavender
+                            TextColorPreset.GOLDEN_SAND -> s.textColorGold
+                            TextColorPreset.SOFT_ROSE -> s.textColorRose
+                            TextColorPreset.CHARCOAL -> s.textColorCharcoal
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .floatingPressScale(swatchInteraction, pressedScale = 0.94f)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(
+                                    interactionSource = swatchInteraction,
+                                    indication = LocalIndication.current,
+                                    onClick = {
+                                        onAppearanceChange(
+                                            appearance.copy(
+                                                textColor = preset,
+                                                perTabPastelEnabled = false,
+                                            ),
+                                            false,
+                                        )
+                                    },
+                                )
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                                .testTag("theme_text_color_${preset.raw.lowercase()}"),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = displayColor,
+                                border = if (selected || swatchPressed) {
+                                    BorderStroke(3.dp, MaterialTheme.colorScheme.primary)
+                                } else {
+                                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+                                },
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .glassSpecularHighlight(
+                                        cornerRadius = 19.dp,
+                                        glowActive = selected || swatchPressed,
+                                        accentColor = MaterialTheme.colorScheme.primary,
+                                    ),
+                            ) {
+                                if (selected) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = label,
+                                            tint = checkTint,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                } else if (preset == TextColorPreset.AUTO) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "A",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = checkTint,
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                     }
                 }
             }

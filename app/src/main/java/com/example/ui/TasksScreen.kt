@@ -58,6 +58,7 @@ fun TasksScreen(
     onSetStatus: (String, TaskStatus) -> Unit,
     onDeleteTask: (String) -> Unit,
     onEditTask: (TaskItem) -> Unit = {},
+    onUpdateReminderTime: (String, String) -> Unit = { _, _ -> },
     onOpenAddTask: () -> Unit,
     incomingInvites: List<TaskInvite> = emptyList(),
     onAcceptInvite: (TaskInvite) -> Unit = {},
@@ -66,7 +67,7 @@ fun TasksScreen(
 ) {
     val s = appStrings()
     val glass = glassStyle()
-    val activeDateKey = remember(selectedDay) { DateKeys.keyForOffset(selectedDay.offsetDays) }
+    val activeDateKey = DateKeys.keyForOffset(selectedDay.offsetDays)
     val dayLabel = selectedDay.localizedLabel(s)
 
     Box(
@@ -378,6 +379,7 @@ fun TasksScreen(
                                 onSetStatus = { status -> onSetStatus(task.id, status) },
                                 onDelete = { onDeleteTask(task.id) },
                                 onEdit = { onEditTask(task) },
+                                onUpdateReminderTime = { time -> onUpdateReminderTime(task.id, time) },
                             )
                         }
                     }

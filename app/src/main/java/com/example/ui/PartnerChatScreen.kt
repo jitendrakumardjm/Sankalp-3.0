@@ -799,7 +799,9 @@ private fun ChatMessageBubble(
 ) {
     val timeText = remember(message.createdAt) {
         val date = message.createdAt?.toDate() ?: return@remember ""
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(date)
+        SimpleDateFormat("HH:mm", Locale.getDefault()).apply {
+            timeZone = com.example.data.DateKeys.IST_TIME_ZONE
+        }.format(date)
     }
     val bubbleShape = RoundedCornerShape(
         topStart = 18.dp,

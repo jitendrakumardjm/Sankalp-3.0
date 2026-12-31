@@ -96,6 +96,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,10 +111,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
@@ -429,7 +432,7 @@ fun DaySwitcherRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun TaskRowCard(
     task: TaskItem,
@@ -439,6 +442,7 @@ fun TaskRowCard(
     onSetStatus: (TaskStatus) -> Unit,
     onDelete: () -> Unit,
     onEdit: (() -> Unit)? = null,
+    onUpdateReminderTime: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val s = appStrings()
@@ -451,10 +455,23 @@ fun TaskRowCard(
     val isAlarm = task.parsedReminderType == ReminderType.ALARM
     val showOwnerActions = isOwner && status != TaskStatus.PENDING_APPROVAL && status != TaskStatus.REJECTED
 
-    val borderColor = when (status) {
-        TaskStatus.COMPLETED -> SuccessGreen.copy(alpha = 0.40f)
-        TaskStatus.MISSED -> MissedRed.copy(alpha = 0.40f)
-        TaskStatus.PENDING_APPROVAL -> PendingAmber.copy(alpha = 0.55f)
+    var actionsExpanded by rememberSaveable(task.id) { mutableStateOf(false) }
+    var showReminderPicker by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    val createdBadge = remember(task.createdAt, s.language.code, DateKeys.IST_ZONE_ID) {
+        DateKeys.formatCreatedBadge(task.createdAt, s.language.code)
+    }
+    val isPartnerContext = !isOwner || task.createdByUid != task.ownerUid
+    val taskEmoji = remember(task.taskIcon, task.title, category, isPartnerContext) {
+        task.resolvedIcon(isPartnerContext = isPartnerContext)
+    }
+
+    val borderColor = when {
+        status == TaskStatus.COMPLETED -> SuccessGreen.copy(alpha = 0.65f)
+        status == TaskStatus.MISSED -> MissedRed.copy(alpha = 0.45f)
+        status == TaskStatus.PENDING_APPROVAL -> PendingAmber.copy(alpha = 0.55f)
+        actionsExpanded -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
     }
 
@@ -463,6 +480,23 @@ fun TaskRowCard(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            if (isCompleted) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = SuccessGreen.copy(alpha = if (glass.isDark) 0.24f else 0.16f),
+                    border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.55f)),
+                    modifier = Modifier.testTag("task_done_pill_${task.id}"),
+                ) {
+                    Text(
+                        text = s.taskDonePillLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (glass.isDark) Color(0xFF81F2BA) else SuccessGreen,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+
             if (showCategoryChip) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
@@ -644,25 +678,44 @@ fun TaskRowCard(
         }
     }
 
+    val cardInteraction = remember { MutableInteractionSource() }
+
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
-        border = if (status == TaskStatus.PENDING && glass.enabled) {
+        color = if (isCompleted) {
+            glass.tintedCardFill(SuccessGreen.copy(alpha = if (glass.isDark) 0.26f else 0.16f))
+        } else {
+            glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest)
+        },
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = if (status == TaskStatus.PENDING && !actionsExpanded && glass.enabled) {
             glass.border()
         } else {
-            BorderStroke(1.dp, borderColor)
+            BorderStroke(if (actionsExpanded || isCompleted) 1.3.dp else 1.dp, borderColor)
         },
         tonalElevation = if (glass.enabled) 0.dp else 1.dp,
         modifier = modifier
             .fillMaxWidth()
             .glassSpecularHighlight(
                 cornerRadius = 20.dp,
-                glowActive = isCompleted || status == TaskStatus.PENDING_APPROVAL,
+                glowActive = isCompleted || status == TaskStatus.PENDING_APPROVAL || actionsExpanded,
                 accentColor = when (status) {
                     TaskStatus.COMPLETED -> SuccessGreen
                     TaskStatus.PENDING_APPROVAL -> PendingAmber
                     else -> accent
                 },
+            )
+            .clip(RoundedCornerShape(20.dp))
+            .then(
+                if (showOwnerActions) {
+                    Modifier.clickable(
+                        interactionSource = cardInteraction,
+                        indication = LocalIndication.current,
+                        onClick = { actionsExpanded = !actionsExpanded },
+                    )
+                } else {
+                    Modifier
+                }
             )
             .testTag("task_item_card_${task.id}"),
     ) {
@@ -673,7 +726,7 @@ fun TaskRowCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
             ) {
                 if (showOwnerActions) {
                     val checkInteraction = remember { MutableInteractionSource() }
@@ -738,7 +791,7 @@ fun TaskRowCard(
                         shape = CircleShape,
                         color = badgeBg,
                         modifier = Modifier
-                            .padding(horizontal = 8.dp)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                             .size(34.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -755,21 +808,59 @@ fun TaskRowCard(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 4.dp),
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                 ) {
-                    Text(
-                        text = task.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isCompleted || isMissed) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        textDecoration = if (isCompleted) TextDecoration.LineThrough else TextDecoration.None,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = task.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isMissed) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            textDecoration = TextDecoration.None,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+
+                        if (createdBadge != null) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                                border = BorderStroke(
+                                    width = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                ),
+                                modifier = Modifier.testTag("task_created_badge_${task.id}"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Schedule,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(10.dp),
+                                    )
+                                    Text(
+                                        text = createdBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     if (!task.notes.isNullOrBlank()) {
                         Spacer(Modifier.height(2.dp))
@@ -877,6 +968,29 @@ fun TaskRowCard(
                         }
                     }
                 }
+                if (!showOwnerActions) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                        ),
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .padding(start = 6.dp, end = 4.dp)
+                            .size(38.dp)
+                            .testTag("task_avatar_badge_${task.id}"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = taskEmoji,
+                                fontSize = 19.sp,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
             }
 
             if (showOwnerActions) {
@@ -889,52 +1003,382 @@ fun TaskRowCard(
                     Box(modifier = Modifier.weight(1f)) {
                         chipsContent()
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (onEdit != null) {
-                            IconButton(
-                                onClick = onEdit,
-                                modifier = Modifier.testTag("task_edit_${task.id}"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = s.editTaskCd,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                        ),
+                        modifier = Modifier
+                            .padding(start = 6.dp, end = if (onEdit != null) 2.dp else 4.dp)
+                            .size(36.dp)
+                            .testTag("task_avatar_badge_${task.id}"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = taskEmoji,
+                                fontSize = 18.sp,
+                                textAlign = TextAlign.Center,
+                            )
                         }
+                    }
+                    if (onEdit != null) {
                         IconButton(
-                            onClick = {
-                                onSetStatus(if (isMissed) TaskStatus.PENDING else TaskStatus.MISSED)
-                            },
-                            modifier = Modifier.testTag("task_miss_${task.id}"),
+                            onClick = onEdit,
+                            modifier = Modifier.testTag("task_edit_${task.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = s.editTaskCd,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = actionsExpanded,
+                    enter = expandVertically(animationSpec = spring(stiffness = 380f)) + fadeIn(),
+                    exit = shrinkVertically(animationSpec = spring(stiffness = 380f)) + fadeOut(),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .testTag("task_quick_actions_row_${task.id}"),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TaskCircleActionButton(
+                                icon = Icons.Rounded.Check,
+                                label = s.taskActionCompleteLabel,
+                                tint = SuccessGreen,
+                                containerColor = if (isCompleted) SuccessGreen else SuccessGreenContainer.copy(alpha = 0.85f),
+                                iconTint = if (isCompleted) Color.White else SuccessGreen,
+                                borderColor = SuccessGreen.copy(alpha = if (isCompleted) 0.9f else 0.45f),
+                                testTag = "task_action_complete_${task.id}",
+                                onClick = {
+                                    onSetStatus(if (isCompleted) TaskStatus.PENDING else TaskStatus.COMPLETED)
+                                    actionsExpanded = false
+                                },
+                            )
+                            TaskCircleActionButton(
+                                icon = Icons.Rounded.Close,
+                                label = s.taskActionMissedLabel,
+                                tint = MissedRed,
+                                containerColor = if (isMissed) MissedRed else MissedRedContainer.copy(alpha = 0.85f),
+                                iconTint = if (isMissed) Color.White else MissedRed,
+                                borderColor = MissedRed.copy(alpha = if (isMissed) 0.9f else 0.45f),
+                                testTag = "task_action_missed_${task.id}",
+                                onClick = {
+                                    onSetStatus(if (isMissed) TaskStatus.PENDING else TaskStatus.MISSED)
+                                    actionsExpanded = false
+                                },
+                            )
+                            TaskCircleActionButton(
+                                icon = Icons.Rounded.NotificationsActive,
+                                label = s.taskActionReminderLabel,
+                                tint = PendingAmber,
+                                containerColor = if (!task.reminderTime.isNullOrBlank()) {
+                                    PendingAmberContainer.copy(alpha = 0.95f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+                                },
+                                iconTint = PendingAmber,
+                                borderColor = PendingAmber.copy(alpha = if (!task.reminderTime.isNullOrBlank()) 0.7f else 0.4f),
+                                testTag = "task_action_reminder_${task.id}",
+                                onClick = {
+                                    showReminderPicker = true
+                                },
+                            )
+                            TaskCircleActionButton(
+                                icon = Icons.Rounded.DeleteOutline,
+                                label = s.taskActionDeleteLabel,
+                                tint = MaterialTheme.colorScheme.error,
+                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                                iconTint = MaterialTheme.colorScheme.error,
+                                borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
+                                testTag = "task_action_delete_${task.id}",
+                                onClick = {
+                                    showDeleteConfirm = true
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showReminderPicker) {
+        val parsedInitial = task.reminderTime?.let { ReminderTimeHelper.parse(it) }
+        val nowCal = Calendar.getInstance(DateKeys.IST_TIME_ZONE)
+        val timePickerState = rememberTimePickerState(
+            initialHour = parsedInitial?.first ?: ((nowCal.get(Calendar.HOUR_OF_DAY) + 1) % 24),
+            initialMinute = parsedInitial?.second ?: 0,
+            is24Hour = false,
+        )
+        AlertDialog(
+            onDismissRequest = { showReminderPicker = false },
+            title = { Text(s.setTaskReminderTitle, fontWeight = FontWeight.Bold) },
+            text = {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TimePicker(state = timePickerState)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val key = ReminderTimeHelper.formatKey(
+                            hour = timePickerState.hour,
+                            minute = timePickerState.minute,
+                        )
+                        if (onUpdateReminderTime != null) {
+                            onUpdateReminderTime(key)
+                        } else if (onEdit != null) {
+                            onEdit()
+                        }
+                        showReminderPicker = false
+                        actionsExpanded = false
+                    },
+                    modifier = Modifier.testTag("task_reminder_picker_confirm_${task.id}"),
+                ) {
+                    Text(s.save)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showReminderPicker = false },
+                ) {
+                    Text(s.cancel)
+                }
+            },
+        )
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            },
+            title = { Text(s.deleteTaskConfirmTitle, fontWeight = FontWeight.Bold) },
+            text = { Text(s.deleteTaskConfirmMessage(task.title)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        actionsExpanded = false
+                        onDelete()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier.testTag("task_delete_confirm_${task.id}"),
+                ) {
+                    Text(s.deleteTask)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text(s.cancel)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun TaskCircleActionButton(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    containerColor: Color,
+    iconTint: Color,
+    borderColor: Color,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .floatingPressScale(interaction, pressedScale = 0.92f)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .testTag(testTag),
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = containerColor,
+            border = BorderStroke(1.2.dp, borderColor),
+            modifier = Modifier.size(48.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = iconTint,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = tint,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun AcceptTaskCategoryDialog(
+    taskTitle: String,
+    senderName: String,
+    defaultCategory: TaskCategory = TaskCategory.GENERAL,
+    onSelectCategory: (TaskCategory) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val s = appStrings()
+    val glass = glassStyle()
+    val categories = listOf(TaskCategory.GENERAL, TaskCategory.STUDY, TaskCategory.WORKOUT)
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = glass.border(),
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .glassSpecularHighlight(cornerRadius = 26.dp, glowActive = true)
+                .testTag("accept_task_category_dialog"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = s.acceptChooseTabTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = s.acceptChooseTabSubtitle(taskTitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (senderName.isNotBlank()) {
+                    Text(
+                        text = s.sentByUser(senderName),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+
+                Spacer(Modifier.height(2.dp))
+
+                categories.forEach { category ->
+                    val accent = categoryAccentColor(category)
+                    val container = categoryContainerColor(category)
+                    val isRecommended = category == defaultCategory
+                    val interaction = remember { MutableInteractionSource() }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = container.copy(alpha = if (isRecommended) 0.9f else 0.65f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = BorderStroke(
+                            width = if (isRecommended) 1.5.dp else 1.dp,
+                            color = accent.copy(alpha = if (isRecommended) 0.75f else 0.35f),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .floatingPressScale(interaction, pressedScale = 0.97f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = LocalIndication.current,
+                                onClick = { onSelectCategory(category) },
+                            )
+                            .testTag("accept_category_${category.name.lowercase()}"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = if (isMissed) MissedRed else MissedRedContainer.copy(alpha = 0.7f),
-                                modifier = Modifier.size(28.dp),
+                                color = accent.copy(alpha = 0.2f),
+                                modifier = Modifier.size(38.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = s.markMissed,
-                                        tint = if (isMissed) Color.White else MissedRed,
-                                        modifier = Modifier.size(16.dp),
+                                        imageVector = categoryIcon(category),
+                                        contentDescription = null,
+                                        tint = accent,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
-                        }
-                        IconButton(
-                            onClick = onDelete,
-                            modifier = Modifier.testTag("task_delete_${task.id}"),
-                        ) {
+                            Text(
+                                text = category.localizedLabel(s),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
                             Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = s.deleteTask,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = accent,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("accept_category_cancel"),
+                    ) {
+                        Text(s.cancel)
                     }
                 }
             }
@@ -1360,14 +1804,7 @@ fun AddTaskSheet(
 
     if (showDatePicker) {
         val initialMillis = remember(customDateKey) {
-            try {
-                val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
-                    timeZone = java.util.TimeZone.getTimeZone("UTC")
-                }
-                fmt.parse(customDateKey)?.time ?: System.currentTimeMillis()
-            } catch (_: Throwable) {
-                System.currentTimeMillis()
-            }
+            DateKeys.localDateKeyToDatePickerMillis(customDateKey)
         }
         val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
         DatePickerDialog(
@@ -1377,10 +1814,7 @@ fun AddTaskSheet(
                     onClick = {
                         val selectedMillis = datePickerState.selectedDateMillis
                         if (selectedMillis != null) {
-                            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
-                                timeZone = java.util.TimeZone.getTimeZone("UTC")
-                            }
-                            customDateKey = fmt.format(java.util.Date(selectedMillis))
+                            customDateKey = DateKeys.datePickerMillisToLocalDateKey(selectedMillis)
                             scheduleChoice = "CUSTOM"
                         }
                         showDatePicker = false
@@ -1401,7 +1835,7 @@ fun AddTaskSheet(
     }
 
     if (showAddReminderTimePicker) {
-        val defaultHour = (Calendar.getInstance().get(Calendar.HOUR_OF_DAY) + 1) % 24
+        val defaultHour = (Calendar.getInstance(DateKeys.IST_TIME_ZONE).get(Calendar.HOUR_OF_DAY) + 1) % 24
         val timePickerState = rememberTimePickerState(
             initialHour = defaultHour,
             initialMinute = 0,
@@ -1444,7 +1878,7 @@ fun AddTaskSheet(
 
     if (showAlarmTimePicker) {
         val existingParsed = alarmTime?.let { ReminderTimeHelper.parse(it) }
-        val defaultHour = existingParsed?.first ?: ((Calendar.getInstance().get(Calendar.HOUR_OF_DAY) + 1) % 24)
+        val defaultHour = existingParsed?.first ?: ((Calendar.getInstance(DateKeys.IST_TIME_ZONE).get(Calendar.HOUR_OF_DAY) + 1) % 24)
         val defaultMinute = existingParsed?.second ?: 0
         val timePickerState = rememberTimePickerState(
             initialHour = defaultHour,
@@ -1670,7 +2104,7 @@ fun AddTaskSheet(
                                     reminderType = ReminderType.NOTIFICATION
                                     requestNotifIfNeeded()
                                     if (reminderTimes.isEmpty()) {
-                                        val nextHour = (Calendar.getInstance().get(Calendar.HOUR_OF_DAY) + 1) % 24
+                                        val nextHour = (Calendar.getInstance(DateKeys.IST_TIME_ZONE).get(Calendar.HOUR_OF_DAY) + 1) % 24
                                         reminderTimes = listOf(ReminderTimeHelper.formatKey(nextHour, 0))
                                     }
                                 }
@@ -1729,7 +2163,7 @@ fun AddTaskSheet(
                                     canScheduleExact = TaskAlarmScheduler.canScheduleExactAlarms(context)
                                     requestNotifIfNeeded()
                                     if (alarmTime == null) {
-                                        val nextHour = (Calendar.getInstance().get(Calendar.HOUR_OF_DAY) + 1) % 24
+                                        val nextHour = (Calendar.getInstance(DateKeys.IST_TIME_ZONE).get(Calendar.HOUR_OF_DAY) + 1) % 24
                                         alarmTime = ReminderTimeHelper.formatKey(nextHour, 0)
                                     }
                                 }

@@ -365,6 +365,7 @@ data class TaskItem(
     val jointPartnerUid: String? = null,
     val jointPartnerName: String? = null,
     val scheduleType: String? = null,
+    val taskIcon: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
@@ -376,6 +377,10 @@ data class TaskItem(
     val isJointTask: Boolean get() = !jointGroupId.isNullOrBlank()
     val minutesInt: Int get() = targetMinutes.toInt().coerceIn(0, 600)
     val repeatCountInt: Int get() = reminderRepeatCount.toInt().coerceIn(1, 10)
+
+    fun resolvedIcon(isPartnerContext: Boolean = false): String =
+        taskIcon?.takeIf { it.isNotBlank() }
+            ?: TaskIconMatcher.match(title, parsedCategory, isPartnerContext)
 
     fun effectiveReminderTimes(): List<String> {
         val cleaned = reminderTimes
@@ -480,12 +485,21 @@ object DateKeys {
         SimpleDateFormat("d", Locale.US)
     }
 
+    const val IST_ZONE_ID: String = "Asia/Kolkata"
+    val IST_TIME_ZONE: java.util.TimeZone = java.util.TimeZone.getTimeZone(IST_ZONE_ID)
+
+    private fun localTimeZone(): java.util.TimeZone = IST_TIME_ZONE
+
+    private fun localKeyFormat(): SimpleDateFormat = keyFormatter.get()!!.apply {
+        timeZone = IST_TIME_ZONE
+    }
+
     fun today(): String = keyForOffset(0)
 
     fun keyForOffset(offsetDays: Int): String {
-        val cal = Calendar.getInstance()
+        val cal = Calendar.getInstance(IST_TIME_ZONE)
         cal.add(Calendar.DAY_OF_YEAR, offsetDays)
-        return keyFormatter.get()!!.format(cal.time)
+        return localKeyFormat().format(cal.time)
     }
 
     fun lastNDays(days: Int = 21): List<String> {
@@ -494,9 +508,10 @@ object DateKeys {
 
     fun shortLabel(dateKey: String, languageCode: String = "en"): String {
         return try {
-            val date: Date = keyFormatter.get()!!.parse(dateKey) ?: return dateKey
-            val fmt = if (languageCode == "hi") shortLabelFormatterHi else shortLabelFormatterEn
-            fmt.get()!!.format(date)
+            val date: Date = localKeyFormat().parse(dateKey) ?: return dateKey
+            val fmt = (if (languageCode == "hi") shortLabelFormatterHi else shortLabelFormatterEn).get()!!
+            fmt.timeZone = localTimeZone()
+            fmt.format(date)
         } catch (_: Exception) {
             dateKey
         }
@@ -504,10 +519,52 @@ object DateKeys {
 
     fun dayNumber(dateKey: String): String {
         return try {
-            val date: Date = keyFormatter.get()!!.parse(dateKey) ?: return ""
-            dayNumFormatter.get()!!.format(date)
+            val date: Date = localKeyFormat().parse(dateKey) ?: return ""
+            val fmt = dayNumFormatter.get()!!.apply { timeZone = localTimeZone() }
+            fmt.format(date)
         } catch (_: Exception) {
             ""
+        }
+    }
+
+    /**
+     * Converts a local YYYY-MM-DD key to UTC midnight millis solely for Material 3's
+     * DatePicker grid contract, ensuring M3 highlights the user's local calendar day.
+     */
+    fun localDateKeyToDatePickerMillis(dateKey: String): Long {
+        val utcFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        val safeKey = if (dateKey.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))) dateKey else today()
+        return utcFmt.parse(safeKey)?.time ?: utcFmt.parse(today())?.time ?: System.currentTimeMillis()
+    }
+
+    /**
+     * Extracts the selected YYYY-MM-DD wall-clock date from Material 3 DatePicker's
+     * UTC midnight millis without shifting days due to timezone offsets.
+     */
+    fun datePickerMillisToLocalDateKey(selectedMillis: Long): String {
+        val utcFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        return utcFmt.format(Date(selectedMillis))
+    }
+
+    fun formatCreatedBadge(timestamp: Timestamp?, languageCode: String = "en"): String? {
+        val date = timestamp?.toDate() ?: return null
+        val isEnglish = languageCode != "hi"
+        val tz = localTimeZone()
+        val cal = Calendar.getInstance(tz).apply { time = date }
+        val timeStr = ReminderTimeHelper.formatDisplay(
+            hour = cal.get(Calendar.HOUR_OF_DAY),
+            minute = cal.get(Calendar.MINUTE),
+            isEnglish = isEnglish,
+        )
+        val dateKey = localKeyFormat().format(date)
+        return when (dateKey) {
+            keyForOffset(0) -> if (isEnglish) "Today, $timeStr" else "आज, $timeStr"
+            keyForOffset(-1) -> if (isEnglish) "Yesterday, $timeStr" else "कल, $timeStr"
+            else -> "${shortLabel(dateKey, languageCode)}, $timeStr"
         }
     }
 

@@ -14,14 +14,17 @@ import com.example.data.DayFilter
 import com.example.data.LocalGuestStore
 import com.example.data.MissedReasonStat
 import com.example.data.PartnerLink
+import com.example.data.ReminderTimeHelper
 import com.example.data.ReminderType
 import com.example.data.RoleRequest
 import com.example.data.RoleRequestStatus
 import com.example.data.TaskCategory
 import com.example.data.TaskDataSource
+import com.example.data.TaskIconMatcher
 import com.example.data.TaskInvite
 import com.example.data.TaskInviteStatus
 import com.example.data.TaskItem
+import com.example.data.TaskScheduleType
 import com.example.data.TaskStatus
 import com.example.data.TaskVisibility
 import com.example.data.UserProfile
@@ -582,6 +585,7 @@ class SankalpViewModel(
 
         viewModelScope.launch {
             _isBusy.value = true
+            var createdId: String? = null
             repository.addSelfTask(
                 title = title,
                 notes = notes,
@@ -600,11 +604,21 @@ class SankalpViewModel(
                 scheduleType = scheduleType,
                 sharedWithIds = sharedWithIds,
                 inviteRecipients = inviteRecipients,
+                onCreatedTaskId = { createdId = it },
             ).onSuccess {
                 _snackbarMessage.value = if (visibility == TaskVisibility.INVITE) {
                     s.snackInviteSent
                 } else {
                     s.snackTaskAdded
+                }
+                val newTaskId = createdId
+                if (!isOfflineGuest && newTaskId != null && TaskIconMatcher.matchSpecific(title) == null) {
+                    viewModelScope.launch {
+                        val aiEmoji = aiCoachRepository.suggestTaskIcon(title)
+                        if (!aiEmoji.isNullOrBlank()) {
+                            repository.updateTaskIcon(newTaskId, aiEmoji)
+                        }
+                    }
                 }
             }.onFailure { err ->
                 _snackbarMessage.value = err.localizedMessage
@@ -673,20 +687,61 @@ class SankalpViewModel(
         }
     }
 
-    fun acceptTaskInvite(invite: TaskInvite) {
+    fun acceptTaskInvite(
+        invite: TaskInvite,
+        targetCategory: TaskCategory = invite.parsedCategory,
+        onAccepted: (TaskCategory, String) -> Unit = { _, _ -> },
+    ) {
         val s = currentStrings()
         val myName = (profileState.value as? DataUiState.Success)?.data?.displayName ?: s.defaultPartnerName
+        val effectiveDateKey = DateKeys.today()
         viewModelScope.launch {
             _isBusy.value = true
-            repository.acceptTaskInvite(invite, myName)
+            repository.acceptTaskInvite(invite, myName, targetCategory)
                 .onSuccess {
-                    _snackbarMessage.value = s.snackInviteAccepted
+                    onAccepted(targetCategory, effectiveDateKey)
                 }
                 .onFailure { err ->
                     _snackbarMessage.value = err.localizedMessage
                         ?: if (s.language == AppLanguage.ENGLISH) "Failed to accept invite." else "इनवाइट स्वीकार नहीं हो सका।"
                 }
             _isBusy.value = false
+        }
+    }
+
+    fun acceptApprovalTask(
+        task: TaskItem,
+        targetCategory: TaskCategory,
+        onAccepted: (TaskCategory, String) -> Unit = { _, _ -> },
+    ) {
+        val s = currentStrings()
+        val effectiveDateKey = DateKeys.today()
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.acceptApprovalTask(task.id, targetCategory, effectiveDateKey)
+                .onSuccess {
+                    onAccepted(targetCategory, effectiveDateKey)
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage
+                        ?: if (s.language == AppLanguage.ENGLISH) "Failed to accept task." else "टास्क स्वीकार नहीं हो सका।"
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun updateTaskReminderTime(taskId: String, reminderTime: String) {
+        val s = currentStrings()
+        val isEnglish = s.language == AppLanguage.ENGLISH
+        val display = ReminderTimeHelper.formatDisplay(reminderTime, isEnglish)
+        viewModelScope.launch {
+            repository.updateTaskReminderTime(taskId, reminderTime)
+                .onSuccess {
+                    _snackbarMessage.value = s.reminderTimeUpdatedSnack(display)
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: s.reminderUpdateFailedSnack
+                }
         }
     }
 
@@ -710,6 +765,7 @@ class SankalpViewModel(
         taskId: String,
         newStatus: TaskStatus,
         missedReason: String? = null,
+        suppressCompletedSnackbar: Boolean = false,
     ) {
         val s = currentStrings()
         val cleanReason = if (newStatus == TaskStatus.MISSED) {
@@ -724,7 +780,9 @@ class SankalpViewModel(
                         TaskAlarmScheduler.cancelTaskAlert(appContext, taskId)
                     }
                     when (newStatus) {
-                        TaskStatus.COMPLETED -> _snackbarMessage.value = s.snackTaskCompleted
+                        TaskStatus.COMPLETED -> if (!suppressCompletedSnackbar) {
+                            _snackbarMessage.value = s.snackTaskCompleted
+                        }
                         TaskStatus.MISSED -> _snackbarMessage.value = if (cleanReason != null) {
                             s.snackTaskMissedWithReason
                         } else {

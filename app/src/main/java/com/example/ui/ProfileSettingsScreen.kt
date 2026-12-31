@@ -55,9 +55,11 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -121,6 +123,7 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.appStrings
 import com.example.i18n.localizedLabel
 import com.example.ui.theme.AppearanceSettings
+import com.example.ui.theme.DarkModePreference
 import com.example.ui.theme.MissedRed
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.floatingPressScale
@@ -451,6 +454,72 @@ fun ProfileSettingsScreen(
                 }
 
                 Spacer(Modifier.height(2.dp))
+
+                // Quick Appearance toggle row (Dark Mode Default <-> Light Mode)
+                val isDarkActive = appearance.darkMode != DarkModePreference.LIGHT
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
+                    border = glass.border()
+                        ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                    tonalElevation = if (glass.enabled) 0.dp else 1.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_appearance_toggle_row"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isDarkActive) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = s.profileAppearanceTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = if (isDarkActive) s.profileAppearanceDarkSubtitle else s.profileAppearanceLightSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Switch(
+                            checked = isDarkActive,
+                            onCheckedChange = { darkEnabled ->
+                                onAppearanceChange(
+                                    appearance.copy(
+                                        darkMode = if (darkEnabled) DarkModePreference.DARK else DarkModePreference.LIGHT,
+                                    ),
+                                    false,
+                                )
+                            },
+                            modifier = Modifier.testTag("profile_dark_mode_switch"),
+                        )
+                    }
+                }
 
                 // History & Analysis + AI Summary & Suggestions single-row items
                 ProfileNavigationRow(
@@ -977,7 +1046,7 @@ fun ProfileSettingsScreen(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                     )
-                    val todayKey = remember { DateKeys.today() }
+                    val todayKey = DateKeys.today()
                     val pendingReminderTasks = remember(myTasksWithReminders) {
                         myTasksWithReminders.filter {
                             it.hasScheduledReminder() &&

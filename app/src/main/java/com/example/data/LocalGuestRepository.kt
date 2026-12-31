@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import android.util.Log
+import com.google.firebase.Timestamp
 import com.example.i18n.AppLanguage
 import com.example.i18n.LanguagePreferences
 import com.example.i18n.stringsFor
@@ -144,6 +145,10 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
                         jointPartnerUid = obj.optString("jointPartnerUid").takeIf { it.isNotBlank() },
                         jointPartnerName = obj.optString("jointPartnerName").takeIf { it.isNotBlank() },
                         scheduleType = obj.optString("scheduleType").takeIf { it.isNotBlank() },
+                        taskIcon = obj.optString("taskIcon").takeIf { it.isNotBlank() },
+                        createdAt = obj.optLong("createdAtMillis", 0L).takeIf { it > 0L }?.let {
+                            Timestamp(it / 1000L, ((it % 1000L) * 1_000_000L).toInt())
+                        },
                     )
                 )
             }
@@ -186,6 +191,8 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
                         if (!task.jointPartnerUid.isNullOrBlank()) put("jointPartnerUid", task.jointPartnerUid)
                         if (!task.jointPartnerName.isNullOrBlank()) put("jointPartnerName", task.jointPartnerName)
                         if (!task.scheduleType.isNullOrBlank()) put("scheduleType", task.scheduleType)
+                        if (!task.taskIcon.isNullOrBlank()) put("taskIcon", task.taskIcon)
+                        task.createdAt?.toDate()?.time?.let { put("createdAtMillis", it) }
                     }
                 )
             }
@@ -231,6 +238,7 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
         scheduleType: String?,
         sharedWithIds: List<String>,
         inviteRecipients: List<Pair<String, String>>,
+        onCreatedTaskId: ((String) -> Unit)?,
     ): Result<Unit> {
         if (visibility == TaskVisibility.INVITE) {
             return cloudOnlyFailure()
@@ -265,10 +273,14 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
             reminderActive = normalizedTimes.isNotEmpty(),
             visibility = visibility.raw,
             scheduleType = scheduleType?.let { TaskScheduleType.fromRaw(it)?.raw },
+            taskIcon = TaskIconMatcher.match(cleanTitle, category, isPartnerContext = false),
+            createdAt = Timestamp.now(),
+            updatedAt = Timestamp.now(),
         )
         val updated = listOf(item) + tasksFlow.value
         persistTasks(updated)
         tasksFlow.value = updated
+        onCreatedTaskId?.invoke(item.id)
         return Result.success(Unit)
     }
 
@@ -324,6 +336,7 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
                     reminderSkippedDate = null,
                     visibility = visibility?.raw ?: task.visibility,
                     scheduleType = if (visibility != null) cleanSchedule else task.scheduleType,
+                    taskIcon = TaskIconMatcher.match(cleanTitle, category, isPartnerContext = false),
                 )
             } else {
                 task
@@ -356,6 +369,53 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
         }
         val updated = tasksFlow.value.map { task ->
             if (task.id == taskId) task.copy(status = status.raw, missedReason = cleanReason) else task
+        }
+        persistTasks(updated)
+        tasksFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun acceptApprovalTask(
+        taskId: String,
+        targetCategory: TaskCategory,
+        dateKey: String?,
+    ): Result<Unit> {
+        val updated = tasksFlow.value.map { task ->
+            if (task.id == taskId) {
+                task.copy(
+                    status = TaskStatus.PENDING.raw,
+                    category = targetCategory.raw,
+                    dateKey = dateKey?.takeIf { it.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) } ?: DateKeys.today(),
+                    missedReason = null,
+                    updatedAt = Timestamp.now(),
+                )
+            } else {
+                task
+            }
+        }
+        persistTasks(updated)
+        tasksFlow.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun updateTaskReminderTime(
+        taskId: String,
+        reminderTime: String,
+    ): Result<Unit> {
+        val normalized = ReminderTimeHelper.normalize(reminderTime)
+            ?: return Result.failure(IllegalArgumentException("Invalid time format."))
+        val updated = tasksFlow.value.map { task ->
+            if (task.id == taskId) {
+                task.copy(
+                    reminderTime = normalized,
+                    reminderTimes = listOf(normalized),
+                    reminderActive = true,
+                    reminderSkippedDate = null,
+                    updatedAt = Timestamp.now(),
+                )
+            } else {
+                task
+            }
         }
         persistTasks(updated)
         tasksFlow.value = updated
@@ -406,7 +466,11 @@ class LocalGuestRepository(private val appContext: Context) : TaskDataSource {
         return Result.success(Unit)
     }
 
-    override suspend fun acceptTaskInvite(invite: TaskInvite, myName: String): Result<Unit> = cloudOnlyFailure()
+    override suspend fun acceptTaskInvite(
+        invite: TaskInvite,
+        myName: String,
+        targetCategory: TaskCategory,
+    ): Result<Unit> = cloudOnlyFailure()
 
     override suspend fun declineTaskInvite(inviteId: String): Result<Unit> = cloudOnlyFailure()
 
@@ -608,6 +672,7 @@ object LocalGuestStore {
                         reminderTime = obj.optString("reminderTime").takeIf { it.isNotBlank() },
                         visibility = TaskVisibility.fromRaw(obj.optString("visibility", TaskVisibility.SHARE.raw)).raw,
                         scheduleType = obj.optString("scheduleType").takeIf { it.isNotBlank() },
+                        taskIcon = obj.optString("taskIcon").takeIf { it.isNotBlank() },
                     )
                 )
             }

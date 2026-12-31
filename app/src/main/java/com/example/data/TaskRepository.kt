@@ -378,6 +378,7 @@ class TaskRepository(
         scheduleType: String?,
         sharedWithIds: List<String>,
         inviteRecipients: List<Pair<String, String>>,
+        onCreatedTaskId: ((String) -> Unit)?,
     ): Result<Unit> {
         val cleanTitle = title.trim().take(140)
         if (cleanTitle.isEmpty()) {
@@ -461,6 +462,7 @@ class TaskRepository(
                 "jointPartnerUid" to primaryInvite?.first,
                 "jointPartnerName" to jointPartnerLabel,
                 "scheduleType" to cleanSchedule,
+                "taskIcon" to TaskIconMatcher.match(cleanTitle, category, isPartnerContext = false),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             ).filterValues { it != null }
@@ -495,6 +497,7 @@ class TaskRepository(
             } else {
                 docRef.set(payload).await()
             }
+            onCreatedTaskId?.invoke(docRef.id)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -558,6 +561,7 @@ class TaskRepository(
                 "reminderRepeatCount" to safeRepeatCount,
                 "reminderActive" to (cleanReminderTime != null),
                 "reminderSkippedDate" to FieldValue.delete(),
+                "taskIcon" to TaskIconMatcher.match(cleanTitle, category, isPartnerContext = false),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
             if (cleanSchedule != null) {
@@ -695,6 +699,7 @@ class TaskRepository(
             }
             val docRef = db.collection("tasks").document()
             docPath = docRef.path
+            val safeDateKey = if (dateKey.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))) dateKey else DateKeys.today()
             val payload = mutableMapOf<String, Any?>(
                 "ownerUid" to partnerUid,
                 "createdByUid" to uid,
@@ -703,7 +708,7 @@ class TaskRepository(
                 "title" to cleanTitle,
                 "notes" to cleanNotes.ifBlank { null },
                 "category" to category.raw,
-                "dateKey" to dateKey,
+                "dateKey" to safeDateKey,
                 "status" to TaskStatus.PENDING_APPROVAL.raw,
                 "targetMinutes" to safeMinutes,
                 "createdAt" to FieldValue.serverTimestamp(),
@@ -738,6 +743,63 @@ class TaskRepository(
                     mapOf(
                         "status" to status.raw,
                         "missedReason" to (cleanReason ?: FieldValue.delete()),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun acceptApprovalTask(
+        taskId: String,
+        targetCategory: TaskCategory,
+        dateKey: String?,
+    ): Result<Unit> {
+        if (taskId.isBlank()) return Result.failure(IllegalArgumentException("Invalid task ID."))
+        val path = "tasks/$taskId"
+        return try {
+            requireUserId()
+            val updates = mutableMapOf<String, Any>(
+                "status" to TaskStatus.PENDING.raw,
+                "category" to targetCategory.raw,
+                "missedReason" to FieldValue.delete(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            val safeDateKey = dateKey?.takeIf { it.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) } ?: DateKeys.today()
+            updates["dateKey"] = safeDateKey
+            db.collection("tasks").document(taskId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateTaskReminderTime(
+        taskId: String,
+        reminderTime: String,
+    ): Result<Unit> {
+        if (taskId.isBlank()) return Result.failure(IllegalArgumentException("Invalid task ID."))
+        val normalized = ReminderTimeHelper.normalize(reminderTime)
+            ?: return Result.failure(IllegalArgumentException("Invalid time format."))
+        val path = "tasks/$taskId"
+        return try {
+            requireUserId()
+            db.collection("tasks").document(taskId)
+                .update(
+                    mapOf(
+                        "reminderTime" to normalized,
+                        "reminderTimes" to listOf(normalized),
+                        "reminderActive" to true,
+                        "reminderSkippedDate" to FieldValue.delete(),
                         "updatedAt" to FieldValue.serverTimestamp(),
                     )
                 )
@@ -822,6 +884,29 @@ class TaskRepository(
         }
     }
 
+    override suspend fun updateTaskIcon(taskId: String, taskIcon: String): Result<Unit> {
+        val cleanIcon = taskIcon.trim().take(16)
+        if (taskId.isBlank() || cleanIcon.isEmpty()) return Result.success(Unit)
+        val path = "tasks/$taskId"
+        return try {
+            requireUserId()
+            db.collection("tasks").document(taskId)
+                .update(
+                    mapOf(
+                        "taskIcon" to cleanIcon,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun deleteTask(taskId: String): Result<Unit> {
         if (taskId.isBlank()) return Result.failure(IllegalArgumentException("Invalid task ID."))
         val path = "tasks/$taskId"
@@ -837,7 +922,11 @@ class TaskRepository(
         }
     }
 
-    override suspend fun acceptTaskInvite(invite: TaskInvite, myName: String): Result<Unit> {
+    override suspend fun acceptTaskInvite(
+        invite: TaskInvite,
+        myName: String,
+        targetCategory: TaskCategory,
+    ): Result<Unit> {
         if (invite.id.isBlank() || invite.senderId.isBlank() || invite.jointGroupId.isBlank()) {
             return Result.failure(IllegalArgumentException("Invalid task invite."))
         }
@@ -849,11 +938,9 @@ class TaskRepository(
                 return Result.failure(IllegalStateException("This invite is not addressed to you."))
             }
             val cleanSchedule = invite.parsedScheduleType
-            val effectiveDateKey = if (invite.dateKey.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))) {
-                invite.dateKey
-            } else {
-                cleanSchedule.toDateKey()
-            }
+            // Always store accepted friend/partner tasks on the receiver's local Today date
+            // so timezone differences never push them into Tomorrow.
+            val effectiveDateKey = DateKeys.today()
             val cleanTime = invite.time?.let { ReminderTimeHelper.normalize(it) }
             val taskRef = db.collection("tasks").document()
             val taskPayload = mutableMapOf<String, Any?>(
@@ -864,12 +951,14 @@ class TaskRepository(
                 "sharedWithIds" to listOf(invite.senderId),
                 "title" to invite.taskTitle.trim().take(140),
                 "notes" to invite.taskNotes?.trim()?.take(400)?.ifBlank { null },
-                "category" to invite.parsedCategory.raw,
+                "category" to targetCategory.raw,
                 "dateKey" to effectiveDateKey,
                 "status" to TaskStatus.PENDING.raw,
                 "targetMinutes" to invite.targetMinutes.toInt().coerceIn(0, 600),
                 "reminderType" to invite.parsedReminderType.raw,
                 "reminderTime" to cleanTime,
+                "reminderTimes" to listOfNotNull(cleanTime),
+                "reminderActive" to (cleanTime != null),
                 "visibility" to TaskVisibility.INVITE.raw,
                 "jointGroupId" to invite.jointGroupId,
                 "jointPartnerUid" to invite.senderId,

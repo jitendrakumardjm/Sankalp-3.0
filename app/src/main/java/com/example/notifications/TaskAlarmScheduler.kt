@@ -118,9 +118,10 @@ object TaskAlarmScheduler {
     fun computeTriggerMillis(dateKey: String, reminderTime: String): Long? {
         val (hour, minute) = ReminderTimeHelper.parse(reminderTime) ?: return null
         return try {
-            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val tz = com.example.data.DateKeys.IST_TIME_ZONE
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }
             val date = fmt.parse(dateKey) ?: return null
-            Calendar.getInstance().apply {
+            Calendar.getInstance(tz).apply {
                 time = date
                 set(Calendar.HOUR_OF_DAY, hour)
                 set(Calendar.MINUTE, minute)

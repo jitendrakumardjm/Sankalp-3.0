@@ -3,6 +3,7 @@ package com.example.ui
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,15 +25,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
@@ -65,12 +65,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -78,8 +75,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
-import coil.compose.AsyncImage
-import com.example.R
 import com.example.data.ConnectionRole
 import com.example.data.DateKeys
 import com.example.data.DayFilter
@@ -99,6 +94,8 @@ import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.glassSpecularHighlight
 import com.example.ui.theme.glassStyle
 import com.example.viewmodel.DataUiState
+
+private enum class PartnerTopTab { NEW, CIRCLE }
 
 @Composable
 fun PartnerScreen(
@@ -131,13 +128,8 @@ fun PartnerScreen(
     val dayLabel = selectedDay.localizedLabel(s)
 
     var codeInput by remember { mutableStateOf("") }
-    var showAddPartnerForm by remember { mutableStateOf(false) }
-
-    val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_partner_sync_1798487444212)
-    } else {
-        null
-    }
+    var selectedTopTab by remember { mutableStateOf(PartnerTopTab.NEW) }
+    var selectedConnectRole by remember { mutableStateOf<ConnectionRole?>(null) }
 
     val allTasks = (tasksState as? DataUiState.Success)?.data.orEmpty()
     val pendingIncomingRoleRequests = remember(roleRequests, userId) {
@@ -150,7 +142,7 @@ fun PartnerScreen(
             it.ownerUid == userId && it.parsedStatus == TaskStatus.PENDING_APPROVAL
         }
     }
-    val activeDateKey = remember(selectedDay) { DateKeys.keyForOffset(selectedDay.offsetDays) }
+    val activeDateKey = DateKeys.keyForOffset(selectedDay.offsetDays)
 
     val myDayTasks = remember(allTasks, userId, activeDateKey) {
         allTasks.filter {
@@ -180,25 +172,6 @@ fun PartnerScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            item(key = "partner_banner") {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    AsyncImage(
-                        model = R.drawable.img_partner_sync_1798487444212,
-                        contentDescription = s.cdPartnerSync,
-                        placeholder = previewPainter,
-                        error = previewPainter,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(16f / 7.5f)
-                            .clip(RoundedCornerShape(24.dp)),
-                    )
-                }
-            }
 
             if (isOfflineGuest) {
                 item(key = "guest_partner_notice") {
@@ -253,129 +226,136 @@ fun PartnerScreen(
                 return@LazyColumn
             }
 
-            item(key = "invite_code_card") {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = glass.tintedCardFill(MaterialTheme.colorScheme.primaryContainer),
-                    border = glass.border() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .glassSpecularHighlight(cornerRadius = 22.dp),
+            // 2 clean side-by-side selectable boxes: "New" and "Your Circle"
+            item(key = "partner_top_boxes") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    PartnerTopBox(
+                        title = s.partnerTabNew,
+                        icon = Icons.Rounded.PersonAdd,
+                        selected = selectedTopTab == PartnerTopTab.NEW,
+                        onClick = { selectedTopTab = PartnerTopTab.NEW },
+                        testTag = "partner_box_new",
+                        modifier = Modifier.weight(1f),
+                    )
+                    PartnerTopBox(
+                        title = if (partnerLinks.isNotEmpty()) {
+                            "${s.partnerTabCircle} (${partnerLinks.size})"
+                        } else {
+                            s.partnerTabCircle
+                        },
+                        icon = Icons.Rounded.Group,
+                        selected = selectedTopTab == PartnerTopTab.CIRCLE,
+                        onClick = { selectedTopTab = PartnerTopTab.CIRCLE },
+                        testTag = "partner_box_circle",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            if (selectedTopTab == PartnerTopTab.NEW) {
+                item(key = "add_connection_card") {
+                    AddNewConnectionCard(
+                        profile = profile,
+                        selectedRole = selectedConnectRole,
+                        onSelectRole = { role ->
+                            val nextRole = if (selectedConnectRole == role) null else role
+                            if (nextRole != selectedConnectRole) {
+                                codeInput = ""
+                            }
+                            selectedConnectRole = nextRole
+                        },
+                        codeInput = codeInput,
+                        onCodeChange = { codeInput = it },
+                        isBusy = isBusy,
+                        onRotateInviteCode = onRotateInviteCode,
+                        onCopyCode = { code ->
+                            clipboard.setText(AnnotatedString(code))
+                            onNotifyCopied()
+                        },
+                        onShareCode = { roleLabel, code ->
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, s.roleCodeShareMessage(roleLabel, code))
+                            }
+                            context.startActivity(Intent.createChooser(shareIntent, s.shareChooserTitle))
+                        },
+                        onSubmitCode = {
+                            onLinkPartner(codeInput)
+                            codeInput = ""
+                        },
+                    )
+                }
+            } else {
+                if (partnerLinks.isEmpty()) {
+                    item(key = "partner_empty_hint") {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = glass.border() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
                             Text(
-                                text = s.roleCodesTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                            Text(
-                                text = s.roleCodesSubtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                                text = s.partnerListEmptyHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(20.dp),
                             )
                         }
-
-                        ConnectionRole.entries.forEachIndexed { idx, role ->
-                            if (idx > 0) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                            }
-                            val codeForRole = profile?.codeFor(role).orEmpty()
-                            val roleLabel = role.localizedLabel(s)
-                            val roleCodeTitle = when (role) {
-                                ConnectionRole.FRIEND -> s.roleFriendCodeLabel
-                                ConnectionRole.PARTNER -> s.rolePartnerCodeLabel
-                            }
-                            val accent = roleAccentColor(role)
+                    }
+                } else {
+                    items(partnerLinks, key = { "partner_row_${it.id}" }) { link ->
+                        val pName = link.partnerNameFor(userId)?.ifBlank { s.defaultPartnerName } ?: s.defaultPartnerName
+                        val roleAccent = roleAccentColor(link.parsedRole)
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = glass.border() ?: BorderStroke(1.dp, roleAccent.copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .glassSpecularHighlight(cornerRadius = 18.dp, accentColor = roleAccent)
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { onOpenPartnerDetail(link) }
+                                .testTag("partner_list_card_${link.id}"),
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        RoleBadgePill(role = role)
-                                        Text(
-                                            text = roleCodeTitle,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                    }
-                                    Spacer(Modifier.height(2.dp))
+                                UserAvatar(
+                                    name = pName,
+                                    photoBase64 = link.partnerPhotoBase64For(userId),
+                                    size = 46.dp,
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
                                     Text(
-                                        text = codeForRole.ifBlank { "......" },
-                                        style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 3.sp),
+                                        text = pName,
+                                        style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = accent,
-                                        modifier = Modifier.testTag("invite_code_${role.name.lowercase()}"),
-                                    )
-                                    Text(
-                                        text = role.localizedDescription(s),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    RoleBadgePill(role = link.parsedRole)
                                 }
-                                Row {
-                                    IconButton(
-                                        onClick = { onRotateInviteCode(role) },
-                                        enabled = !isBusy && codeForRole.isNotBlank(),
-                                        modifier = Modifier.testTag("rotate_code_${role.name.lowercase()}"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Refresh,
-                                            contentDescription = s.rotateCodeCd,
-                                            tint = accent,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            if (codeForRole.isNotBlank()) {
-                                                clipboard.setText(AnnotatedString(codeForRole))
-                                                onNotifyCopied()
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("copy_code_${role.name.lowercase()}"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ContentCopy,
-                                            contentDescription = s.copyCodeCd,
-                                            tint = accent,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            if (codeForRole.isNotBlank()) {
-                                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                                    type = "text/plain"
-                                                    putExtra(Intent.EXTRA_TEXT, s.roleCodeShareMessage(roleLabel, codeForRole))
-                                                }
-                                                context.startActivity(Intent.createChooser(shareIntent, s.shareChooserTitle))
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("share_code_${role.name.lowercase()}"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Share,
-                                            contentDescription = s.shareCodeCd,
-                                            tint = accent,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = pName,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp),
+                                )
                             }
                         }
                     }
@@ -407,6 +387,7 @@ fun PartnerScreen(
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = glass.tintedCardFill(MaterialTheme.colorScheme.primaryContainer),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -431,6 +412,7 @@ fun PartnerScreen(
                                         text = headline,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Spacer(Modifier.height(3.dp))
                                     RoleBadgePill(role = targetRole)
@@ -492,206 +474,148 @@ fun PartnerScreen(
                 }
             }
 
-            if (partnerLinks.isEmpty()) {
-                item(key = "link_partner_form") {
-                    AddPartnerFormCard(
-                        title = s.enterPartnerCodeTitle,
-                        subtitle = s.roleEnterCodeSubtitle,
-                        codeInput = codeInput,
-                        onCodeChange = { codeInput = it },
-                        isBusy = isBusy,
-                        onSubmit = {
-                            onLinkPartner(codeInput)
-                            codeInput = ""
-                        },
-                    )
-                }
-                item(key = "partner_empty_hint") {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLow),
-                        border = glass.border(),
-                        modifier = Modifier.fillMaxWidth(),
+            // Privacy isolation badge
+            item(key = "privacy_isolation_badge") {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(18.dp),
+                        )
                         Text(
-                            text = s.partnerListEmptyHint,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(18.dp),
+                            text = s.privacyIsolatedBadge,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            fontWeight = FontWeight.Medium,
                         )
                     }
                 }
-            } else {
-                // Privacy isolation badge
-                item(key = "privacy_isolation_badge") {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = s.privacyIsolatedBadge,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                    }
-                }
+            }
 
-                // My own daily progress summary pill
-                item(key = "my_summary_pill") {
-                    val myPct = if (myDayTasks.isEmpty()) 0 else (myDone * 100) / myDayTasks.size
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
-                        border = glass.border() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            // My own daily progress summary pill
+            item(key = "my_summary_pill") {
+                val myPct = if (myDayTasks.isEmpty()) 0 else (myDone * 100) / myDayTasks.size
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = glass.border() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glassSpecularHighlight(cornerRadius = 18.dp),
+                ) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .glassSpecularHighlight(cornerRadius = 18.dp),
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            UserAvatar(
-                                name = profile?.displayName ?: s.appName,
-                                photoBase64 = profile?.photoBase64,
-                                photoUrl = profile?.photoUrl,
-                                size = 40.dp,
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = s.myDaySummaryTitle(dayLabel),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text(
-                                    text = s.statsLine(myDone, myPending, myMissed),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            CircularProgressRing(
-                                percent = myPct,
-                                accentColor = SuccessGreen,
-                                size = 48.dp,
-                                strokeWidth = 5.dp,
-                            )
-                        }
-                    }
-                }
-
-                // Header + collapsible Add Friend/Partner form
-                item(key = "linked_partners_header") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                        UserAvatar(
+                            name = profile?.displayName ?: s.appName,
+                            photoBase64 = profile?.photoBase64,
+                            photoUrl = profile?.photoUrl,
+                            size = 40.dp,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = s.partnerListTitle,
+                                text = s.myDaySummaryTitle(dayLabel),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
-                            TextButton(
-                                onClick = { showAddPartnerForm = !showAddPartnerForm },
-                                modifier = Modifier.testTag("toggle_add_partner_button"),
-                            ) {
-                                Icon(
-                                    imageVector = if (showAddPartnerForm) Icons.Rounded.ExpandLess else Icons.Rounded.Add,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(s.addAnotherPartnerTitle)
-                            }
-                        }
-
-                        AnimatedVisibility(visible = showAddPartnerForm) {
-                            AddPartnerFormCard(
-                                title = s.addAnotherPartnerTitle,
-                                subtitle = s.roleEnterCodeSubtitle,
-                                codeInput = codeInput,
-                                onCodeChange = { codeInput = it },
-                                isBusy = isBusy,
-                                onSubmit = {
-                                    onLinkPartner(codeInput)
-                                    codeInput = ""
-                                    showAddPartnerForm = false
-                                },
+                            Text(
+                                text = s.statsLine(myDone, myPending, myMissed),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                    }
-                }
-
-                // Vertical single-column list of minimal connection cards
-                items(partnerLinks, key = { "partner_row_${it.id}" }) { link ->
-                    val pName = link.partnerNameFor(userId)?.ifBlank { s.defaultPartnerName } ?: s.defaultPartnerName
-                    val roleAccent = roleAccentColor(link.parsedRole)
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
-                        border = glass.border() ?: BorderStroke(1.dp, roleAccent.copy(alpha = 0.25f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .glassSpecularHighlight(cornerRadius = 18.dp, accentColor = roleAccent)
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable { onOpenPartnerDetail(link) }
-                            .testTag("partner_list_card_${link.id}"),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            UserAvatar(
-                                name = pName,
-                                photoBase64 = link.partnerPhotoBase64For(userId),
-                                size = 46.dp,
-                            )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    text = pName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                RoleBadgePill(role = link.parsedRole)
-                            }
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = pName,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
+                        CircularProgressRing(
+                            percent = myPct,
+                            accentColor = SuccessGreen,
+                            size = 48.dp,
+                            strokeWidth = 5.dp,
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PartnerTopBox(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+    val glass = glassStyle()
+    val accent = MaterialTheme.colorScheme.primary
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) {
+            accent.copy(alpha = if (glass.isDark) 0.22f else 0.14f)
+        } else {
+            glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest)
+        },
+        label = "partner_top_box_bg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) {
+            accent
+        } else {
+            if (glass.isDark) Color.White.copy(alpha = 0.16f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        },
+        label = "partner_top_box_border",
+    )
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = bgColor,
+        contentColor = if (selected) accent else MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+        modifier = modifier
+            .height(64.dp)
+            .glassSpecularHighlight(cornerRadius = 18.dp, glowActive = selected, accentColor = accent)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -722,7 +646,7 @@ fun PartnerDetailScreen(
     val role = link.parsedRole
     val nextUpgradeRole = role.nextUpgradeRole()
     val dayLabel = selectedDay.localizedLabel(s)
-    val activeDateKey = remember(selectedDay) { DateKeys.keyForOffset(selectedDay.offsetDays) }
+    val activeDateKey = DateKeys.keyForOffset(selectedDay.offsetDays)
 
     val allTasks = (tasksState as? DataUiState.Success)?.data.orEmpty()
     val partnerDayTasks = remember(allTasks, partnerUid, activeDateKey) {
@@ -1090,67 +1014,293 @@ private fun PartnerDetailStatCell(
 }
 
 @Composable
-private fun AddPartnerFormCard(
-    title: String,
-    subtitle: String,
+private fun AddNewConnectionCard(
+    profile: UserProfile?,
+    selectedRole: ConnectionRole?,
+    onSelectRole: (ConnectionRole) -> Unit,
     codeInput: String,
     onCodeChange: (String) -> Unit,
     isBusy: Boolean,
-    onSubmit: () -> Unit,
+    onRotateInviteCode: (ConnectionRole) -> Unit,
+    onCopyCode: (String) -> Unit,
+    onShareCode: (roleLabel: String, code: String) -> Unit,
+    onSubmitCode: () -> Unit,
 ) {
     val s = appStrings()
+    val glass = glassStyle()
+
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = glass.cardFill(MaterialTheme.colorScheme.surfaceContainerLowest),
+        border = glass.border() ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .glassSpecularHighlight(cornerRadius = 22.dp)
+            .testTag("add_new_connection_card"),
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            OutlinedTextField(
-                value = codeInput,
-                onValueChange = { raw ->
-                    onCodeChange(raw.uppercase().filter { it.isLetterOrDigit() }.take(6))
-                },
-                label = { Text(s.codeInputLabel) },
-                placeholder = { Text(s.codeInputPlaceholder) },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("partner_code_input"),
-            )
-            Button(
-                onClick = onSubmit,
-                enabled = codeInput.length == 6 && !isBusy,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("link_partner_button"),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (isBusy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp,
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.PersonAdd,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = s.addNewFriendOrPartnerTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                     )
-                } else {
-                    Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(s.roleSendRequestBtn)
+                    Text(
+                        text = s.addNewFriendOrPartnerSubtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // Two separate selectable role tabs: Friend and Partner (neither revealed until tapped)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ConnectionRole.entries.forEach { role ->
+                    val isSelected = selectedRole == role
+                    val accent = roleAccentColor(role)
+                    val containerColor by animateColorAsState(
+                        targetValue = if (isSelected) {
+                            accent.copy(alpha = 0.20f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (glass.enabled) 0.55f else 1f)
+                        },
+                        label = "role_tab_container",
+                    )
+                    val borderColor by animateColorAsState(
+                        targetValue = if (isSelected) {
+                            accent
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                        },
+                        label = "role_tab_border",
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = containerColor,
+                        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelectRole(role) }
+                            .testTag("select_role_${role.name.lowercase()}_tab"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            Icon(
+                                imageVector = when (role) {
+                                    ConnectionRole.FRIEND -> Icons.Rounded.Person
+                                    ConnectionRole.PARTNER -> Icons.Rounded.Group
+                                },
+                                contentDescription = null,
+                                tint = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = role.localizedLabel(s),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                color = if (isSelected) accent else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Reveal ONLY the selected role's invite code + code entry field
+            AnimatedVisibility(visible = selectedRole != null) {
+                val activeRole = selectedRole ?: return@AnimatedVisibility
+                val codeForRole = profile?.codeFor(activeRole).orEmpty()
+                val roleLabel = activeRole.localizedLabel(s)
+                val accent = roleAccentColor(activeRole)
+                val inviteCodeTitle = when (activeRole) {
+                    ConnectionRole.FRIEND -> s.friendInviteCodeTitle
+                    ConnectionRole.PARTNER -> s.partnerInviteCodeTitle
+                }
+                val enterCodeTitle = when (activeRole) {
+                    ConnectionRole.FRIEND -> s.enterFriendCodeTitle
+                    ConnectionRole.PARTNER -> s.enterPartnerCodeTitle
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                    // User's own role-specific invite code
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = accent.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                RoleBadgePill(role = activeRole)
+                                Text(
+                                    text = inviteCodeTitle,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = codeForRole.ifBlank { "......" },
+                                    style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 3.sp),
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("invite_code_${activeRole.name.lowercase()}"),
+                                )
+                                Row {
+                                    IconButton(
+                                        onClick = { onRotateInviteCode(activeRole) },
+                                        enabled = !isBusy && codeForRole.isNotBlank(),
+                                        modifier = Modifier.testTag("rotate_code_${activeRole.name.lowercase()}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = s.rotateCodeCd,
+                                            tint = accent,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (codeForRole.isNotBlank()) onCopyCode(codeForRole)
+                                        },
+                                        modifier = Modifier.testTag("copy_code_${activeRole.name.lowercase()}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentCopy,
+                                            contentDescription = s.copyCodeCd,
+                                            tint = accent,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (codeForRole.isNotBlank()) onShareCode(roleLabel, codeForRole)
+                                        },
+                                        modifier = Modifier.testTag("share_code_${activeRole.name.lowercase()}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Share,
+                                            contentDescription = s.shareCodeCd,
+                                            tint = accent,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = activeRole.localizedDescription(s),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+
+                    // Enter someone else's role-specific code
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = enterCodeTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        OutlinedTextField(
+                            value = codeInput,
+                            onValueChange = { raw ->
+                                onCodeChange(raw.uppercase().filter { it.isLetterOrDigit() }.take(6))
+                            },
+                            label = { Text(enterCodeTitle) },
+                            placeholder = { Text(s.codeInputPlaceholder) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("partner_code_input"),
+                        )
+                        Button(
+                            onClick = onSubmitCode,
+                            enabled = codeInput.length == 6 && !isBusy,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accent,
+                                contentColor = when (activeRole) {
+                                    ConnectionRole.FRIEND -> MaterialTheme.colorScheme.onSecondary
+                                    ConnectionRole.PARTNER -> MaterialTheme.colorScheme.onPrimary
+                                },
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("link_partner_button"),
+                        ) {
+                            if (isBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(s.connectBtn, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
             }
         }

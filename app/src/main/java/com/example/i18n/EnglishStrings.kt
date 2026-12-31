@@ -15,7 +15,7 @@ object EnglishStrings : AppStrings {
     override val authErrMissingConfig = "Google Sign-In configuration not found."
     override val authErrInvalidCred = "Invalid login credential."
     override val authErrFailed = "Sign-in failed. Please try again."
-    override val navTasks = "Tasks"
+    override val navTasks = "General"
     override val navWorkout = "Workout"
     override val navStudy = "Study"
     override val navProgress = "Progress"
@@ -491,4 +491,69 @@ object EnglishStrings : AppStrings {
     override val cdBack = "Back"
     override val taskRepeatBadge: (Int) -> String = { count -> "${count}x" }
     override val taskMultipleTimesCount: (Int) -> String = { count -> "$count times" }
+    override val addNewFriendOrPartnerTitle = "Add New Friend or Partner"
+    override val addNewFriendOrPartnerSubtitle = "Select a role below to view your invite code or connect with someone."
+    override val friendInviteCodeTitle = "Friend Invite Code"
+    override val partnerInviteCodeTitle = "Partner Invite Code"
+    override val enterFriendCodeTitle = "Enter Friend Code"
+    override val connectBtn = "Connect"
+    override val partnerTabNew = "New"
+    override val partnerTabCircle = "Your Circle"
+    override val themeTextColorLabel = "Text Color"
+    override val textColorAuto = "Auto"
+    override val textColorWhite = "White"
+    override val textColorCream = "Cream"
+    override val textColorMint = "Mint"
+    override val textColorBlue = "Sky"
+    override val textColorLavender = "Lavender"
+    override val textColorGold = "Gold"
+    override val textColorRose = "Rose"
+    override val textColorCharcoal = "Dark"
+    override val acceptChooseTabTitle = "Where should we add this task?"
+    override val acceptChooseTabSubtitle: (String) -> String = { title -> "Choose a tab for \"$title\"" }
+    override val taskAddedToTabToast: (String) -> String = { tab -> "Task added to $tab" }
+    override val taskActionCompleteLabel = "Done"
+    override val taskActionMissedLabel = "Missed"
+    override val taskActionReminderLabel = "Reminder"
+    override val taskActionDeleteLabel = "Delete"
+    override val deleteTaskConfirmTitle = "Delete Task?"
+    override val deleteTaskConfirmMessage: (String) -> String = { title -> "Remove \"$title\" from your list?" }
+    override val reminderTimeUpdatedSnack: (String) -> String = { time -> "Reminder set for $time" }
+    override val setTaskReminderTitle = "Set Reminder Time"
+    override val perTabPastelTitle = "Per-Tab Pastel Colors"
+    override val perTabPastelSubtitle = "Sky, Mint, Peach & Lavender tints per tab"
+    override val cdCustomizeTabTheme: (String) -> String = { tab -> "Customize $tab theme" }
+    override val customizeTabThemeTitle: (String) -> String = { tab -> "Customize $tab Theme" }
+    override val customizeTabThemeSubtitle = "Saved just for this tab — other tabs stay untouched."
+    override val tabThemeLightPastelsLabel = "Soft Light Pastels"
+    override val tabThemeDarkThemesLabel = "Dark Themes"
+    override val tabThemeResetBtn = "Reset Default"
+    override val tabThemeDoneBtn = "Done"
+    override val tabThemeDefaultBadge = "Default"
+    override val tabThemeSavedToast: (String) -> String = { tab -> "$tab theme saved!" }
+    override val tabThemeResetToast: (String) -> String = { tab -> "$tab theme reset to default." }
+    override val tabPresetSky = "Sky Blue"
+    override val tabPresetMint = "Mint Green"
+    override val tabPresetPeach = "Peach"
+    override val tabPresetLavender = "Lavender"
+    override val tabPresetRose = "Rose"
+    override val tabPresetCream = "Butter"
+    override val tabPresetAqua = "Aqua"
+    override val tabPresetDarkEmerald = "Emerald"
+    override val tabPresetDarkMidnight = "Midnight"
+    override val tabPresetDarkPlum = "Plum"
+    override val tabPresetDarkSunset = "Sunset"
+    override val tabPresetDarkSlate = "Slate"
+    override val celebrationTaskMessages = listOf(
+        "Awesome! Task Completed! \uD83C\uDF89",
+        "Great job! Keep it up! \uD83C\uDF8A",
+        "Crushed it! Nice work! \u2728",
+        "Way to go! One step closer! \uD83C\uDF89",
+    )
+    override val celebrationAllDoneToday = "All tasks done for today! \uD83C\uDFC6\uD83C\uDF89"
+    override val celebrationAllDoneTab: (String) -> String = { tab -> "100% $tab tasks done! \uD83C\uDFC6\uD83C\uDF89" }
+    override val profileAppearanceTitle = "Appearance"
+    override val profileAppearanceDarkSubtitle = "Dark Mode (Default) • Frosted glass tints"
+    override val profileAppearanceLightSubtitle = "Light Mode • Soft pastel tints"
+    override val taskDonePillLabel = "Done \u2713"
 }

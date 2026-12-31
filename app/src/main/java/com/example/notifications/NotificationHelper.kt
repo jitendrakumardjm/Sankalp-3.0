@@ -265,7 +265,7 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val trigger = Calendar.getInstance().apply {
+        val trigger = Calendar.getInstance(com.example.data.DateKeys.IST_TIME_ZONE).apply {
             set(Calendar.HOUR_OF_DAY, hour.coerceIn(0, 23))
             set(Calendar.MINUTE, minute.coerceIn(0, 59))
             set(Calendar.SECOND, 0)

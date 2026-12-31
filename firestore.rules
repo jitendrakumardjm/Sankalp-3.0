@@ -190,6 +190,7 @@ service cloud.firestore {
              isValidOptStr(data, 'jointPartnerUid', 128) &&
              isValidOptStr(data, 'jointPartnerName', 80) &&
              (data.get('scheduleType', null) == null || data.scheduleType in ['Today', 'Tomorrow', 'Everyday']) &&
+             isValidOptStr(data, 'taskIcon', 16) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -365,7 +366,7 @@ service cloud.firestore {
                        incoming().createdByUid == request.auth.uid &&
                        request.auth.uid in incoming().viewerUids &&
                        incoming().keys().hasAll(['ownerUid', 'createdByUid', 'createdByName', 'viewerUids', 'title', 'category', 'dateKey', 'status', 'targetMinutes', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['ownerUid', 'createdByUid', 'createdByName', 'viewerUids', 'title', 'notes', 'category', 'dateKey', 'status', 'targetMinutes', 'missedReason', 'reminderType', 'reminderTime', 'reminderTimes', 'reminderRepeatCount', 'reminderActive', 'reminderSkippedDate', 'visibility', 'sharedWithIds', 'jointGroupId', 'jointPartnerUid', 'jointPartnerName', 'scheduleType', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'createdByUid', 'createdByName', 'viewerUids', 'title', 'notes', 'category', 'dateKey', 'status', 'targetMinutes', 'missedReason', 'reminderType', 'reminderTime', 'reminderTimes', 'reminderRepeatCount', 'reminderActive', 'reminderSkippedDate', 'visibility', 'sharedWithIds', 'jointGroupId', 'jointPartnerUid', 'jointPartnerName', 'scheduleType', 'taskIcon', 'createdAt', 'updatedAt']) &&
                        (
                          (incoming().ownerUid == request.auth.uid &&
                           incoming().status in ['PENDING', 'COMPLETED', 'MISSED'] &&
@@ -384,7 +385,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        (
                          (request.auth.uid == existing().ownerUid &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'notes', 'category', 'dateKey', 'status', 'targetMinutes', 'missedReason', 'reminderType', 'reminderTime', 'reminderTimes', 'reminderRepeatCount', 'reminderActive', 'reminderSkippedDate', 'visibility', 'sharedWithIds', 'jointGroupId', 'jointPartnerUid', 'jointPartnerName', 'scheduleType', 'viewerUids', 'updatedAt']) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'notes', 'category', 'dateKey', 'status', 'targetMinutes', 'missedReason', 'reminderType', 'reminderTime', 'reminderTimes', 'reminderRepeatCount', 'reminderActive', 'reminderSkippedDate', 'visibility', 'sharedWithIds', 'jointGroupId', 'jointPartnerUid', 'jointPartnerName', 'scheduleType', 'taskIcon', 'viewerUids', 'updatedAt']) &&
                           isValidTaskItem(incoming()) &&
                           (
                             !incoming().diff(existing()).affectedKeys().hasAny(['viewerUids']) ||

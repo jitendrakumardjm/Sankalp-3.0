@@ -6,6 +6,7 @@ import android.net.Uri
 import android.util.Log
 import com.example.BuildConfig
 import com.example.firebase.FirebaseSafety
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
@@ -36,13 +37,17 @@ object AppUpdateRepository {
             val snapshot = db
                 .collection(COLLECTION_APP_CONFIG)
                 .document(DOC_UPDATE)
-                .get()
+                .get(Source.SERVER)
                 .await()
 
             if (!snapshot.exists()) return@withContext null
 
-            val latestVersionCode = (snapshot.get("latest_version_code") as? Number)?.toLong()
-                ?: return@withContext null
+            val rawVersionCode = snapshot.get("latest_version_code")
+            val latestVersionCode = when (rawVersionCode) {
+                is Number -> rawVersionCode.toLong()
+                is String -> rawVersionCode.trim().toLongOrNull()
+                else -> null
+            } ?: return@withContext null
             val latestVersionName = snapshot.getString("latest_version_name")?.trim().orEmpty()
             val downloadUrl = snapshot.getString("download_url")?.trim().orEmpty()
             val forceUpdate = snapshot.getBoolean("force_update") ?: false

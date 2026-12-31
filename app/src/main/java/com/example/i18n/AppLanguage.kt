@@ -511,6 +511,67 @@ interface AppStrings {
     val cdBack: String
     val taskRepeatBadge: (Int) -> String
     val taskMultipleTimesCount: (Int) -> String
+    val addNewFriendOrPartnerTitle: String
+    val addNewFriendOrPartnerSubtitle: String
+    val friendInviteCodeTitle: String
+    val partnerInviteCodeTitle: String
+    val enterFriendCodeTitle: String
+    val connectBtn: String
+    val partnerTabNew: String
+    val partnerTabCircle: String
+    val themeTextColorLabel: String
+    val textColorAuto: String
+    val textColorWhite: String
+    val textColorCream: String
+    val textColorMint: String
+    val textColorBlue: String
+    val textColorLavender: String
+    val textColorGold: String
+    val textColorRose: String
+    val textColorCharcoal: String
+    // Accept-task category picker & task card quick circular actions
+    val acceptChooseTabTitle: String
+    val acceptChooseTabSubtitle: (String) -> String
+    val taskAddedToTabToast: (String) -> String
+    val taskActionCompleteLabel: String
+    val taskActionMissedLabel: String
+    val taskActionReminderLabel: String
+    val taskActionDeleteLabel: String
+    val deleteTaskConfirmTitle: String
+    val deleteTaskConfirmMessage: (String) -> String
+    val reminderTimeUpdatedSnack: (String) -> String
+    val setTaskReminderTitle: String
+    val perTabPastelTitle: String
+    val perTabPastelSubtitle: String
+    val cdCustomizeTabTheme: (String) -> String
+    val customizeTabThemeTitle: (String) -> String
+    val customizeTabThemeSubtitle: String
+    val tabThemeLightPastelsLabel: String
+    val tabThemeDarkThemesLabel: String
+    val tabThemeResetBtn: String
+    val tabThemeDoneBtn: String
+    val tabThemeDefaultBadge: String
+    val tabThemeSavedToast: (String) -> String
+    val tabThemeResetToast: (String) -> String
+    val tabPresetSky: String
+    val tabPresetMint: String
+    val tabPresetPeach: String
+    val tabPresetLavender: String
+    val tabPresetRose: String
+    val tabPresetCream: String
+    val tabPresetAqua: String
+    val tabPresetDarkEmerald: String
+    val tabPresetDarkMidnight: String
+    val tabPresetDarkPlum: String
+    val tabPresetDarkSunset: String
+    val tabPresetDarkSlate: String
+    val celebrationTaskMessages: List<String>
+    val celebrationAllDoneToday: String
+    val celebrationAllDoneTab: (String) -> String
+    val profileAppearanceTitle: String
+    val profileAppearanceDarkSubtitle: String
+    val profileAppearanceLightSubtitle: String
+    val taskDonePillLabel: String
 }
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {

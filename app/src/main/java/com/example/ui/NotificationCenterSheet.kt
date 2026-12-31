@@ -171,7 +171,7 @@ private fun reminderSortMillis(task: TaskItem): Long {
     if (firstTime != null) {
         val parsed = ReminderTimeHelper.parse(firstTime)
         if (parsed != null) {
-            return Calendar.getInstance().apply {
+            return Calendar.getInstance(com.example.data.DateKeys.IST_TIME_ZONE).apply {
                 set(Calendar.HOUR_OF_DAY, parsed.first)
                 set(Calendar.MINUTE, parsed.second)
                 set(Calendar.SECOND, 0)

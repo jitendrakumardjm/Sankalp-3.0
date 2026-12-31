@@ -42,6 +42,7 @@ interface TaskDataSource {
         scheduleType: String? = null,
         sharedWithIds: List<String> = emptyList(),
         inviteRecipients: List<Pair<String, String>> = emptyList(),
+        onCreatedTaskId: ((String) -> Unit)? = null,
     ): Result<Unit>
 
     suspend fun updateTask(
@@ -76,11 +77,18 @@ interface TaskDataSource {
     ): Result<Unit>
 
     suspend fun updateTaskStatus(taskId: String, status: TaskStatus, missedReason: String? = null): Result<Unit>
+    suspend fun acceptApprovalTask(taskId: String, targetCategory: TaskCategory, dateKey: String? = null): Result<Unit>
+    suspend fun updateTaskReminderTime(taskId: String, reminderTime: String): Result<Unit>
     suspend fun toggleTaskReminderActive(taskId: String, active: Boolean): Result<Unit>
     suspend fun skipTaskReminderForDate(taskId: String, dateKey: String): Result<Unit>
     suspend fun clearTaskReminder(taskId: String): Result<Unit>
+    suspend fun updateTaskIcon(taskId: String, taskIcon: String): Result<Unit> = Result.success(Unit)
     suspend fun deleteTask(taskId: String): Result<Unit>
-    suspend fun acceptTaskInvite(invite: TaskInvite, myName: String): Result<Unit>
+    suspend fun acceptTaskInvite(
+        invite: TaskInvite,
+        myName: String,
+        targetCategory: TaskCategory = invite.parsedCategory,
+    ): Result<Unit>
     suspend fun declineTaskInvite(inviteId: String): Result<Unit>
 
     suspend fun linkPartnerByCode(

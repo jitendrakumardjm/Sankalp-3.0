@@ -106,6 +106,7 @@ fun PartnerScreen(
     tasksState: DataUiState<List<TaskItem>>,
     selectedDay: DayFilter,
     isBusy: Boolean,
+    processingRoleRequestIds: Set<String> = emptySet(),
     isOfflineGuest: Boolean = false,
     canSignInWithGoogle: Boolean = true,
     credentialManager: CredentialManager? = null,
@@ -422,22 +423,44 @@ fun PartnerScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
+                                val isProcessingReq = req.id in processingRoleRequestIds
                                 Button(
                                     onClick = { onAcceptRoleRequest(req) },
-                                    enabled = !isBusy,
+                                    enabled = !isBusy && !isProcessingReq,
                                     shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        disabledContainerColor = if (isProcessingReq) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                                        },
+                                        disabledContentColor = if (isProcessingReq) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                        },
+                                    ),
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(48.dp)
                                         .testTag("partner_accept_role_req_${req.id}"),
                                 ) {
-                                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
+                                    if (isProcessingReq) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                    } else {
+                                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                    }
                                     Text(s.accept, fontWeight = FontWeight.Bold)
                                 }
                                 OutlinedButton(
                                     onClick = { onDeclineRoleRequest(req.id) },
-                                    enabled = !isBusy,
+                                    enabled = !isBusy && !isProcessingReq,
                                     shape = RoundedCornerShape(12.dp),
                                     border = BorderStroke(1.dp, MissedRed.copy(alpha = 0.5f)),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MissedRed),

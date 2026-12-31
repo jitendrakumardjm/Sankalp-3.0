@@ -36,12 +36,15 @@ import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Upgrade
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -191,6 +194,8 @@ fun NotificationCenterScreen(
     pendingReminderTasks: List<TaskItem>,
     readKeys: Set<String>,
     isBusy: Boolean,
+    processingRoleRequestIds: Set<String> = emptySet(),
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onDismiss: () -> Unit,
     onMarkAllRead: () -> Unit,
     onAcceptRoleRequest: (RoleRequest) -> Unit,
@@ -243,6 +248,7 @@ fun NotificationCenterScreen(
             .fillMaxSize()
             .testTag("notification_center_screen"),
         containerColor = if (glass.enabled) Color.Transparent else MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             Column {
                 TopAppBar(
@@ -464,12 +470,25 @@ fun NotificationCenterScreen(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             modifier = Modifier.fillMaxWidth(),
                                         ) {
+                                            val isProcessingReq = req.id in processingRoleRequestIds
                                             val acceptInteraction = remember { MutableInteractionSource() }
                                             Button(
                                                 onClick = { onAcceptRoleRequest(req) },
-                                                enabled = !isBusy,
+                                                enabled = !isBusy && !isProcessingReq,
                                                 interactionSource = acceptInteraction,
                                                 shape = RoundedCornerShape(12.dp),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    disabledContainerColor = if (isProcessingReq) {
+                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                                                    },
+                                                    disabledContentColor = if (isProcessingReq) {
+                                                        MaterialTheme.colorScheme.onPrimary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                                    },
+                                                ),
                                                 contentPadding = PaddingValues(vertical = 8.dp),
                                                 modifier = Modifier
                                                     .weight(1f)
@@ -477,14 +496,25 @@ fun NotificationCenterScreen(
                                                     .floatingPressScale(acceptInteraction, pressedScale = 0.96f)
                                                     .testTag("accept_role_request_${req.id}"),
                                             ) {
-                                                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(Modifier.width(4.dp))
+                                                if (isProcessingReq) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier
+                                                            .size(16.dp)
+                                                            .testTag("accept_role_request_spinner_${req.id}"),
+                                                        strokeWidth = 2.dp,
+                                                        color = MaterialTheme.colorScheme.onPrimary,
+                                                    )
+                                                    Spacer(Modifier.width(6.dp))
+                                                } else {
+                                                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                }
                                                 Text(s.accept, fontWeight = FontWeight.Bold)
                                             }
                                             val declineInteraction = remember { MutableInteractionSource() }
                                             OutlinedButton(
                                                 onClick = { onDeclineRoleRequest(req.id) },
-                                                enabled = !isBusy,
+                                                enabled = !isBusy && !isProcessingReq,
                                                 interactionSource = declineInteraction,
                                                 shape = RoundedCornerShape(12.dp),
                                                 border = BorderStroke(1.dp, MissedRed.copy(alpha = 0.5f)),

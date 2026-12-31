@@ -54,6 +54,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -502,7 +503,9 @@ private fun SankalpMainShell(
     val partnerSelectedDay by vm.partnerSelectedDay.collectAsStateWithLifecycle()
     val pendingApprovalsCount by vm.pendingApprovalsCount.collectAsStateWithLifecycle()
     val snackbarMessage by vm.snackbarMessage.collectAsStateWithLifecycle()
+    val snackbarIsError by vm.snackbarIsError.collectAsStateWithLifecycle()
     val isBusy by vm.isBusy.collectAsStateWithLifecycle()
+    val processingRoleRequestIds by vm.processingRoleRequestIds.collectAsStateWithLifecycle()
 
     val incomingPendingInvites = remember(taskInvites, userId) {
         taskInvites.filter {
@@ -684,9 +687,12 @@ private fun SankalpMainShell(
         }
     }
 
-    LaunchedEffect(snackbarMessage) {
+    LaunchedEffect(snackbarMessage, snackbarIsError) {
         val msg = snackbarMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
+        snackbarHostState.showSnackbar(
+            message = msg,
+            duration = if (snackbarIsError) SnackbarDuration.Long else SnackbarDuration.Short,
+        )
         vm.clearSnackbar()
     }
 
@@ -800,6 +806,8 @@ private fun SankalpMainShell(
             pendingReminderTasks = pendingReminderTasks,
             readKeys = readNotifKeys,
             isBusy = isBusy,
+            processingRoleRequestIds = processingRoleRequestIds,
+            snackbarHostState = snackbarHostState,
             onDismiss = { showNotificationsSheet = false },
             onMarkAllRead = {
                 readNotifKeys = NotificationReadStore.markAllRead(appContext, allNotifKeys)
@@ -1478,6 +1486,7 @@ private fun SankalpMainShell(
                         tasksState = tasksState,
                         selectedDay = partnerSelectedDay,
                         isBusy = isBusy,
+                        processingRoleRequestIds = processingRoleRequestIds,
                         isOfflineGuest = vm.isOfflineGuest,
                         canSignInWithGoogle = canExitToSignIn,
                         credentialManager = credentialManager,

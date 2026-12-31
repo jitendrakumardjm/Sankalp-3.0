@@ -89,11 +89,17 @@ class SankalpViewModel(
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
+    private val _snackbarIsError = MutableStateFlow(false)
+    val snackbarIsError: StateFlow<Boolean> = _snackbarIsError.asStateFlow()
+
     private val _aiActionState = MutableStateFlow<AiUiState>(AiUiState.Idle)
     val aiActionState: StateFlow<AiUiState> = _aiActionState.asStateFlow()
 
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _processingRoleRequestIds = MutableStateFlow<Set<String>>(emptySet())
+    val processingRoleRequestIds: StateFlow<Set<String>> = _processingRoleRequestIds.asStateFlow()
 
     private val seenApprovalTaskIds = mutableSetOf<String>()
     private var initialTaskLoadDone = false
@@ -554,6 +560,23 @@ class SankalpViewModel(
 
     fun clearSnackbar() {
         _snackbarMessage.value = null
+        _snackbarIsError.value = false
+    }
+
+    private fun showSnackbar(message: String, isError: Boolean = false) {
+        _snackbarIsError.value = isError
+        _snackbarMessage.value = message
+    }
+
+    private fun formatActionError(err: Throwable, fallback: String): String {
+        val msg = err.localizedMessage?.takeIf { it.isNotBlank() }
+            ?: err.message?.takeIf { it.isNotBlank() }
+        return if (err is FirebaseFirestoreException) {
+            val codeName = err.code.name
+            if (msg != null) "$codeName: $msg" else codeName
+        } else {
+            msg ?: fallback
+        }
     }
 
     private fun activePartnerLinks(): List<PartnerLink> =
@@ -900,37 +923,78 @@ class SankalpViewModel(
 
     fun acceptRoleRequest(request: RoleRequest) {
         val s = currentStrings()
-        val profile = (profileState.value as? DataUiState.Success)?.data ?: return
+        if (request.id.isNotBlank() && request.id in _processingRoleRequestIds.value) return
+        val profile = (profileState.value as? DataUiState.Success)?.data
+        if (profile == null) {
+            val errMsg = (profileState.value as? DataUiState.Error)?.message
+                ?: if (s.language == AppLanguage.ENGLISH) {
+                    "Profile is still loading. Please try again in a moment."
+                } else {
+                    "प्रोफ़ाइल लोड हो रही है। कृपया कुछ सेकंड बाद फिर प्रयास करें।"
+                }
+            showSnackbar(errMsg, isError = true)
+            return
+        }
         viewModelScope.launch {
             _isBusy.value = true
-            repository.acceptRoleRequest(request, profile.displayName, profile.photoBase64)
-                .onSuccess {
-                    _snackbarMessage.value = s.roleRequestAccepted(
-                        request.senderName.ifBlank { s.defaultPartnerName },
-                        request.parsedRequestedRole.localizedLabel(s),
-                    )
+            if (request.id.isNotBlank()) {
+                _processingRoleRequestIds.value = _processingRoleRequestIds.value + request.id
+            }
+            try {
+                repository.acceptRoleRequest(request, profile.displayName, profile.photoBase64)
+                    .onSuccess {
+                        showSnackbar(
+                            s.roleRequestAccepted(
+                                request.senderName.ifBlank { s.defaultPartnerName },
+                                request.parsedRequestedRole.localizedLabel(s),
+                            ),
+                            isError = false,
+                        )
+                    }
+                    .onFailure { err ->
+                        val fallback = if (s.language == AppLanguage.ENGLISH) {
+                            "Failed to accept request."
+                        } else {
+                            "अनुरोध स्वीकार नहीं हो सका।"
+                        }
+                        showSnackbar(formatActionError(err, fallback), isError = true)
+                    }
+            } finally {
+                if (request.id.isNotBlank()) {
+                    _processingRoleRequestIds.value = _processingRoleRequestIds.value - request.id
                 }
-                .onFailure { err ->
-                    _snackbarMessage.value = err.localizedMessage
-                        ?: if (s.language == AppLanguage.ENGLISH) "Failed to accept request." else "अनुरोध स्वीकार नहीं हो सका।"
-                }
-            _isBusy.value = false
+                _isBusy.value = false
+            }
         }
     }
 
     fun declineRoleRequest(requestId: String) {
         val s = currentStrings()
+        if (requestId.isNotBlank() && requestId in _processingRoleRequestIds.value) return
         viewModelScope.launch {
             _isBusy.value = true
-            repository.declineRoleRequest(requestId)
-                .onSuccess {
-                    _snackbarMessage.value = s.roleRequestDeclined
+            if (requestId.isNotBlank()) {
+                _processingRoleRequestIds.value = _processingRoleRequestIds.value + requestId
+            }
+            try {
+                repository.declineRoleRequest(requestId)
+                    .onSuccess {
+                        showSnackbar(s.roleRequestDeclined, isError = false)
+                    }
+                    .onFailure { err ->
+                        val fallback = if (s.language == AppLanguage.ENGLISH) {
+                            "Failed to decline request."
+                        } else {
+                            "अनुरोध अस्वीकार नहीं हो सका।"
+                        }
+                        showSnackbar(formatActionError(err, fallback), isError = true)
+                    }
+            } finally {
+                if (requestId.isNotBlank()) {
+                    _processingRoleRequestIds.value = _processingRoleRequestIds.value - requestId
                 }
-                .onFailure { err ->
-                    _snackbarMessage.value = err.localizedMessage
-                        ?: if (s.language == AppLanguage.ENGLISH) "Failed to decline request." else "अनुरोध अस्वीकार नहीं हो सका।"
-                }
-            _isBusy.value = false
+                _isBusy.value = false
+            }
         }
     }
 

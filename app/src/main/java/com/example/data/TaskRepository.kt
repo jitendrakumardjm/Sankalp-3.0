@@ -1167,7 +1167,14 @@ class TaskRepository(
 
             val reqRef = db.collection("roleRequests").document(request.id)
             val linkRef = db.collection("partnerLinks").document(request.pairId)
-            val existingLinkSnap = linkRef.get().await()
+            // Use the scoped list query instead of linkRef.get(): Firestore rules deny get() on
+            // non-existent partnerLinks docs because resource.data is null.
+            val existingLinkSnap = db.collection("partnerLinks")
+                .whereArrayContains("memberUids", uid)
+                .get()
+                .await()
+                .documents
+                .firstOrNull { it.id == request.pairId }
 
             val batch = db.batch()
             batch.update(
@@ -1178,7 +1185,7 @@ class TaskRepository(
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ),
             )
-            if (existingLinkSnap.exists()) {
+            if (existingLinkSnap != null && existingLinkSnap.exists()) {
                 val linkUpdates = mutableMapOf<String, Any>(
                     "role" to targetRole.raw,
                     "lastRoleRequestId" to request.id,

@@ -41,4 +41,20 @@ jobs:
             echo "WARNING: debug.keystore.base64 missing; generating a new debug.keystore (Google Sign-In SHA-1 will NOT match Firebase!)"
             keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
-          keytool -list -v
+          keytool -list -v -keystore debug.keystore -storepass android | grep -E "SHA1|SHA256" || true
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug
+      - name: Verify generated default_web_client_id
+        run: |
+          GENERATED="app/build/generated/res/processDebugGoogleServices/values/values.xml"
+          test -f "$GENERATED" || { echo "ERROR: $GENERATED was not generated!"; exit 1; }
+          grep -q 'name="default_web_client_id"' "$GENERATED" || { echo "ERROR: default_web_client_id missing in $GENERATED!"; exit 1; }
+          grep -q 'name="google_app_id"' "$GENERATED" || { echo "ERROR: google_app_id missing in $GENERATED!"; exit 1; }
+          echo "Verified generated Google Services resources."
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sankalp-3.0-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
